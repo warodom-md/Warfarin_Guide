@@ -2989,7 +2989,7 @@ $('sTabs').querySelectorAll('input[data-v]').forEach(i=>{if(i.dataset.v!=='h')i.
 function renderBar(){
   const o=$('sOut'),v=[...o.querySelectorAll('.sm-tiles .tile .v')].map(e=>e.textContent.trim()),bl=sBleed(),inr=num('sInr'),sg=suggest(inr,sTarget());
   let c='',h='';
-  if(bl==='major'){c='bad';h='<b>'+L('Serious bleeding: stop warfarin and treat now','เลือดออกรุนแรง: หยุดวาร์ฟารินและรักษาทันที')+'</b>';}
+  if(bl==='major'){c='bad';h='<b>'+L('Serious bleeding: stop warfarin and treat now','เลือดออกรุนแรง: หยุด warfarin และรักษาทันที')+'</b>';}
   else{
     if(bl==='minor'){c='warn';h+='<b>'+L('Minor bleeding: do not increase the dose','เลือดออกเล็กน้อย: ห้ามเพิ่มขนาดยา')+'</b>';}
     if(sg&&sg.hold){c=sg.crit?'bad':'warn';h+='<b>'+sg.hold+'</b>';}
