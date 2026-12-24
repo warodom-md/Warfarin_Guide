@@ -904,7 +904,7 @@ button.nm-row:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .sm-disp .dp b{font-family:var(--mono)}
 .sm-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .sm-empty{color:var(--ink-3);font-size:14px;padding:14px 4px}
-.sm-printhead,.sm-ponly{display:none}
+.sm-printhead{display:none}
 @media (max-width:640px){
   .simple{padding:12px 16px 30px}
   .sm-adj{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -923,11 +923,11 @@ button.nm-row:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
   .modeseg button{padding:7px 10px}
 }
 @media print{
+  .no-sheet{display:none!important}  /* INR 9 or higher: the browser's own print leaves the schedule out too */
   body.sm-print>*:not(#simple){display:none!important}
   body.sm-print .sm-card:not(#sOut),body.sm-print .noprint{display:none!important}
   body.sm-print #sOut{border:0;box-shadow:none;padding:0}
   body.sm-print .simple{display:block!important;padding:0;max-width:none}
-  body.sm-print .sm-ponly{display:inline}
   body.sm-print .sm-printhead{display:block;font:700 18px/1.3 var(--sans);margin-bottom:10px}
   body.sm-print .sm-week{grid-template-columns:repeat(7,minmax(0,1fr))}
 }
@@ -2454,7 +2454,9 @@ function render(){
   body+=sec('r','R','Quick reference — stop · vitamin K · PCC · FFP','Thresholds at a glance + target INR',q);
 
   /* ===== assemble ===== */
-  const head=`<div class="plan-head"><h2>Plan · ${setName} · ${sitName}</h2><button type="button" class="btn" id="copyBtn">Copy note</button><button type="button" class="btn" onclick="window.print()">Print</button></div>`;
+  const inr9=c.inr!=null&&r1(c.inr)>=9;   /* not safe to go home on warfarin: no print or copy */
+  $('out').classList.toggle('no-sheet',inr9);
+  const head=`<div class="plan-head"><h2>Plan · ${setName} · ${sitName}</h2>${inr9?'<span class="hint">Print and Copy are off at INR 9 or higher.</span>':'<button type="button" class="btn" id="copyBtn">Copy note</button><button type="button" class="btn" onclick="window.print()">Print</button>'}</div>`;
   const grid=`<div class="acts">${act('Warfarin',acts.warf)}${act('Vitamin K',acts.vitK)}${act('PCC',acts.pcc)}${act('FFP',acts.ffp)}</div>`;
   const foot=`<div class="foot">Decision support for teaching and bedside use — verify doses against local formulary and the patient's full clinical picture. Interaction percentages are empiric starting points; the INR decides. Day-of-week schedule uses Mon–Sun; today is ${DAYS_L[todayIdx()]}.</div>`;
   $('out').innerHTML=head+alerts+`<div class="tiles">${tiles.join('')}</div>`+grid+body+foot;
@@ -2620,6 +2622,7 @@ function renderSimpleCore(){
   /* while bleeding, never start from a dose increase */
   if(bl==='minor'&&sSel>0)sSel=0;
   const W=num('sW'),weeks=+$('sWeeks').value,inr=num('sInr'),tg=sTarget(),sg=suggest(inr,tg),MG=L('mg','มก.');
+  $('sOut').classList.toggle('no-sheet',!!(sg&&sg.crit));
   $('sAdj').innerHTML=PCTS.map(pc=>{const v=W!=null&&W>0?W*(1+pc/100):null;const sug=sg&&sg.p.includes(pc)&&!(bl==='minor'&&pc>0);
     return `<button type="button" data-p="${pc}" aria-pressed="${pc===sSel}" class="${pc>0?'up':pc<0?'dn':'eq'}${sug?' sug':''}"><b>${pc===0?L('Same','เท่าเดิม'):(pc>0?'+':'−')+Math.abs(pc)+'%'}</b><span>${v!=null?fmt(r2(v))+' '+MG:'—'}</span>${sug?'<i>'+L('suggested','แนะนำ')+'</i>':''}</button>`;}).join('');
   $('sHint').innerHTML=sg?`<div class="sm-sg${sg.crit?' bad':''}">INR <b>${fmt(inr)}</b> (${L('target','เป้าหมาย')} ${fmt(tg.lo)}–${fmt(tg.hi)}): ${sg.txt} ${SRC('Thai HA 2010')}</div>`
@@ -2649,7 +2652,7 @@ function renderSimpleCore(){
     +tile(L('Change','การเปลี่ยนแปลง'),(actual>0.05?'+':actual<-0.05?'−':'')+Math.abs(actual).toFixed(1)+'<small> %</small>',chg)
     +tile(L('Next INR','นัดตรวจ INR'),L(dEn,dTh),L(dTh,dEn)+' · '+wk(weeks),'t-date')+'</div>';
   h+=minorWarn;
-  if(sg&&sg.hold) h+=`<div class="alert${sg.crit?'':' w'}"><b class="h">${sheetTh(sg.hold)}</b>${sg.crit?L('This INR needs more than a dose table — switch to Detailed mode.','ค่า INR นี้ต้องดูแลมากกว่าการปรับตารางยา — ใช้มุมมองแบบละเอียด'):L('Then take the doses below.','จากนั้นรับประทานยาตามตารางด้านล่าง')}</div>`;
+  if(sg&&sg.hold) h+=`<div class="alert${sg.crit?'':' w'}"><b class="h">${sg.hold}</b>${sg.crit?L('This INR needs more than a dose table — switch to Detailed mode.','ค่า INR นี้ต้องดูแลมากกว่าการปรับตารางยา — ใช้มุมมองแบบละเอียด'):L('Then take the doses below.','จากนั้นรับประทานยาตามตารางด้านล่าง')}</div>`;
   h+=`<div class="sm-move noprint"><span>${L('Patient prefers other days? <b>Drag a day onto another</b>, or <b>tap two days</b>, to swap their doses.','ผู้ป่วยอยากกินยาวันอื่น? <b>ลากวันหนึ่งไปวางบนอีกวัน</b> หรือ<b>แตะสองวัน</b> เพื่อสลับขนาดยา')}${sch.custom?' <span style="color:var(--acc)">•</span> '+L('marks a day you changed.','คือวันที่แก้ไขแล้ว'):''}</span>${sMan?'<button type="button" class="btn" id="sManReset">'+L('Undo hand edits','ยกเลิกการแก้ไขเอง')+'</button>':sPref?'<button type="button" class="btn" id="sReorder">'+L('Reset to suggested days','กลับเป็นวันที่แนะนำ')+'</button>':''}${sManLost&&!sMan?'<span class="sm-man">'+L('Hand edits were cleared because the dose or tablets changed.','การแก้ไขเองถูกล้าง เพราะขนาดยาหรือเม็ดยาเปลี่ยน')+'</span>':''}${sPick!=null?'<span>'+L('Now tap the day to swap with '+DAYS[sPick]+'.','แตะวันที่จะสลับกับวัน'+TH_DAYS[sPick])+'</span>':''}</div>`;
   {const stock=[1,2,3,4,5];
    const msg=sTool?L(`Tap days to add <b>${pillName(sTool.s,sTool.h)}</b>. Tap the tablet again to stop.`,`แตะวันเพื่อเพิ่ม <b>${pillName(sTool.s,sTool.h)}</b> แตะเม็ดยาอีกครั้งเพื่อหยุด`)
@@ -2661,12 +2664,11 @@ function renderSimpleCore(){
   h+='<div class="sm-legend"><b>'+L('ลักษณะเม็ดยา · Tablets','ลักษณะเม็ดยา')+'</b>'+[1,2,3,4,5].filter(s=>{const e=$('tabs').querySelector('input[value="'+s+'"]');return (e&&e.checked)||tot[s]>0;}).map(s=>`<span class="lg">${tpHtml(s,false,34)}<span><b>${s} ${MG}</b> ${TABC[s].nv?'<span class="sm-nv">'+L('colour not verified','ยังไม่ยืนยันสี')+'</span>':L(TABC[s].n+' · '+TABC[s].th,TABC[s].th)}</span></span>`).join('')+'</div>';
     h+='<div class="hint">'+L('Check the colours against the brand you dispense. Keep the odd-dose days on fixed weekdays; ½ = half, ¼ = a quarter of a tablet.','ตรวจสีเม็ดยากับยี่ห้อที่จ่ายจริง ให้วันที่ขนาดยาต่างจากวันอื่นเป็นวันเดิมทุกสัปดาห์; ½ = ครึ่งเม็ด, ¼ = หนึ่งในสี่เม็ด')+'</div>';
   h+='<div class="sm-food">'+foodPrintHtml()+'</div>';
-  h+='<div class="sm-actions noprint"><button type="button" class="btn pri" id="sPrint">'+L('Print table','พิมพ์ตาราง')+'</button><button type="button" class="btn" id="sPng">'+L('Download PNG','บันทึกเป็นรูป PNG')+'</button><button type="button" class="btn" id="sCopy">'+L('Copy','คัดลอก')+'</button><button type="button" class="btn" data-food>'+L('Foods &amp; INR','อาหารกับ INR')+'</button><button type="button" class="btn" data-mode-set="detailed">'+L('Open in Detailed mode →','เปิดแบบละเอียด →')+'</button></div>';
+  if(sg&&sg.crit) h+='<div class="hint noprint">'+L('Print, PNG and Copy are off at INR 9 or higher: the patient should stop warfarin and not go home on this schedule.','INR ตั้งแต่ 9 ขึ้นไป พิมพ์ บันทึกรูป และคัดลอกไม่ได้ เพราะผู้ป่วยต้องหยุด Warfarin และไม่ควรกลับบ้านพร้อมตารางยานี้')+'</div>';
+  h+='<div class="sm-actions noprint">'+(sg&&sg.crit?'':'<button type="button" class="btn pri" id="sPrint">'+L('Print table','พิมพ์ตาราง')+'</button><button type="button" class="btn" id="sPng">'+L('Download PNG','บันทึกเป็นรูป PNG')+'</button><button type="button" class="btn" id="sCopy">'+L('Copy','คัดลอก')+'</button>')+'<button type="button" class="btn" data-food>'+L('Foods &amp; INR','อาหารกับ INR')+'</button><button type="button" class="btn" data-mode-set="detailed">'+L('Open in Detailed mode →','เปิดแบบละเอียด →')+'</button></div>';
   $('sOut').innerHTML=h;
   placePop();
 }
-/* Thai: "Warfarin" in the app, "วาร์ฟาริน" on the sheet the patient takes home */
-const sheetTh=t=>LANG==='th'?t.replace(' Warfarin ','<span class="noprint"> Warfarin </span><span class="sm-ponly">วาร์ฟาริน</span>'):t;
 function printTable(){
   const inFrame=(()=>{try{return window.self!==window.top;}catch(x){return true;}})();
   if(inFrame){
@@ -3476,7 +3478,7 @@ $('infoModal').addEventListener('click',e=>{if(e.target.id==='infoModal'||e.targ
 
 /* changelog */
 const changelogData=[
-  {version:'v1.26.0',date:'December 24, 2026',features:['The version number is now at the bottom of the page, as on the MED Library home page. Tap it to open this update log.','Simple view: the new weekly dose, any advice to hold, and the next INR date stay in a bar at the bottom of the screen until the schedule is in view.','Thai: the app now writes “Warfarin” in English. The schedule printed or saved as a picture for the patient keeps “วาร์ฟาริน”.'],bugs:[]},
+  {version:'v1.26.0',date:'December 24, 2026',features:['The version number is now at the bottom of the page, as on the MED Library home page. Tap it to open this update log.','Simple view: the new weekly dose, any advice to hold, and the next INR date stay in a bar at the bottom of the screen until the schedule is in view.','Thai: the app now writes “Warfarin” in English. The schedule printed or saved as a picture for the patient keeps “วาร์ฟาริน”.','INR 9 or higher: Print, Download PNG and Copy are hidden in both views, because the patient should stop warfarin and not go home on the schedule.'],bugs:[]},
   {version:'v1.25.0',date:'December 7, 2026',features:['INR-rise rule: added the study behind the warning (Metersky 2016), one that found no extra bleeding after cardiac surgery (Olson 2019), and marked which parts are hospital practice with no study. The rule itself is unchanged.','INR 5–8.9 without bleeding now follows the Thai guideline in the Detailed view: vitamin K₁ 1 mg orally (Table 3), or 1–2.5 mg orally with bleeding risk (p. 20–21). CHEST 2012 and ASH 2018, which do not advise routine vitamin K, are shown as the differing view.','Checked against full texts: restart after a GI bleed no longer gives unsupported day ranges; INR target after ICH reversal is below 1.4; vitamin K in non-major bleeding is marked as clinical judgement; the starting-dose table cites Crowther 1997.','Restart after intracranial haemorrhage now follows AHA/ASA 2022: about 7–8 weeks may be considered in AF (was “4–8 weeks”); early resumption for a mechanical valve, without the former “1–2 weeks”.','Reference audit: two wrong citations corrected (the AF guideline now sits on the major bleeding row, not INR 9; VTE overlap now cites the CHEST 2012 VTE chapter, not ASH 2018), more links added, and phak khan song (Colubrina asiatica, 147 µg/100 g) added to the vitamin K table.','References at the bottom of the page now look like the Bronchodilator guide: one folded list, grouped and numbered, with links and what each source is used for. The quick reference table uses the same numbers.','Shorter subtitle under the title.','Simple view: a “Bleeding now?” switch (No / Minor / Serious). Serious bleeding hides the weekly schedule and shows the Thai guideline steps; minor bleeding warns and blocks a dose increase. Detailed view picks up the bleed when you switch.','Detailed view audit: Auto-read now asks you to confirm a bleed, a procedure or a newly started drug before the plan changes; negated, allergy and past-history mentions are ignored; a target INR range is no longer read as today’s INR; each new note clears what the previous one filled in.','Dosing fixes: bridging day −1 is half the daily dose when CrCl < 30; no dose increase for an inducer while the INR is high (or decrease while low); emergency surgery follows the PCC stock; INR ≥ 9 now gets oral vitamin K as in the Thai guideline and the Simple view; fewer false drug matches (inh, ensure, ASA class).','The Interactions box now stays put when you change filter; the list scrolls inside it with the search and filters pinned on top.','The Simple / Detailed switch now flows from one side to the other like liquid.','Smoother motion: pop-ups ease in and out, buttons respond when pressed and folding tabs slide. Turned off when your device asks for reduced motion.','Header buttons (version, donate, language, theme) now look like the Bronchodilator guide’s round pills.','Interactions: each column has foldable Drugs and Foods &amp; herbs tabs with counts, closed until tapped (they open on search), plus Expand all.','Interactions: now lists every drug, food and herb named in CHEST 2012 Table 1, the FDA warfarin label and Thai HA 2010, each with its sources and level of evidence, plus a “No meaningful effect” group. The Detailed view’s medication reader also flags these (monitor only).','Audited against the sources: methimazole / PTU now “either direction” (their labels say warfarin activity may increase); corticosteroid, dronedarone and statin notes corrected.','Interactions: each column is sorted alphabetically, drugs first and then foods.','Interactions: drugs and foods are now in one searchable pop-up, split into Increased INR and Decreased INR (plus either direction, bleeding risk and effect not known). Drugs are indigo with a pill, foods and herbs green with a leaf, matching the colour of their filter buttons. Tabs: All, Drugs, Foods &amp; herbs and the vitamin K table. Hover, tap or long-press for the mechanism, advice and evidence; where the sources give no mechanism it says so.'],bugs:[]},
   {version:'v1.12.2',date:'November 11, 2026',features:[],bugs:['Printed sheet: the “No measured value yet” line under the vegetable list was confusing; those four vegetables (holy basil, ivy gourd leaves, wild betel leaves, water spinach) are now listed by name with the others.']},
   {version:'v1.12.1',date:'November 6, 2026',features:['Foods &amp; INR: the Thai guideline’s “also avoid” items were checked against PubMed and CHEST. Green tea in large amounts, coenzyme Q10 and chlorella now sit under “May lower the INR” and high-dose steroids under “May raise the INR”, each with its evidence level and reference. Vegetable-extract tablets, chlorophyll tablets and alfalfa have no INR report, so they stay in a small “effect not known” box.'],bugs:['Printed patient sheet: the Thai guideline’s “Also avoid” list was shown under “May RAISE the INR”, and vitamin K was in it. That list now has its own box under the two columns (the guideline does not say which way they move the INR), and vitamin K products, including high-dose vitamin K, are in “May LOWER the INR”.']},
