@@ -552,6 +552,18 @@ table.dose tr.pick td{background:var(--acc-wash)}
 .btn.new:hover{background:var(--acc-wash)}
 .card>h2 .btn{margin-left:auto;text-transform:none;letter-spacing:0;font-family:var(--sans)}
 
+/* the answer, kept in view while the new schedule is still below the screen */
+.sbar{position:fixed;left:0;right:0;bottom:0;z-index:19;display:flex;align-items:center;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--surface);color:var(--ink);border-top:3px solid var(--good);box-shadow:0 -6px 20px rgba(15,23,42,.16)}
+.sbar[hidden]{display:none}
+.sbar.warn{border-top-color:var(--warn)}.sbar.bad{border-top-color:var(--bad)}
+.sbar>div{flex:1;min-width:0;max-width:1068px}
+.sbar b{display:block;font:700 14px/1.35 var(--sans)}.sbar.warn b{color:var(--warn)}.sbar.bad b{color:var(--bad)}
+.sbar .n{font:700 20px/1.35 var(--sans)}.sbar .n small{white-space:nowrap;font:600 14px/1.35 var(--sans);color:var(--ink-2)}
+.sbar .t{font:500 14px/1.35 var(--sans);color:var(--ink-2)}
+.sbar button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:12px;background:var(--acc);color:var(--on-accent);font:600 14px/1.2 var(--sans);cursor:pointer}
+body.has-sbar .toast{bottom:calc(128px + env(safe-area-inset-bottom))}
+@media print{.sbar{display:none!important}}
+
 /* mobile */
 .mtabs{display:none}
 @media (max-width:980px){
@@ -1409,6 +1421,7 @@ body[data-mode="simple"] .pgrefs{max-width:1100px;padding-bottom:28px}
     <div class="sbd" id="clBody"></div>
   </div>
 </div>
+<div class="sbar noprint" id="sBar" role="region" aria-label="New dose" hidden></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -2668,7 +2681,7 @@ function simpleText(){
   return `Warfarin ${fmt(W)} → ${fmt(sch.total)} mg/week (${act>=0?'+':''}${act.toFixed(1)}%${sch.manual?', edited by hand':''})${num('sInr')!=null?', INR '+fmt(num('sInr')):''}\n`+sch.days.map((o,i)=>`${DAYS[i]} ${fmt(o.mg)} mg (${o.mg?tabTxt(o):'none'})`).join('; ')+`\nDispense for ${weeks} wk: `+Object.keys(tot).sort((a,b)=>a-b).map(s=>`${s} mg × ${Math.ceil(tot[s]*weeks-1e-9)}`).join(', ');
 }
 function setMode(m,save){
-  document.body.dataset.mode=m;$('simple').hidden=m!=='simple';
+  document.body.dataset.mode=m;$('simple').hidden=m!=='simple';placeBar();
   document.querySelectorAll('.modeseg [data-mode-set]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.modeSet===m)));
   if(m==='simple'){
     const cw=curWeek();if(num('sW')==null&&cw&&cw.total>0)$('sW').value=fmt(r2(cw.total));
@@ -2972,7 +2985,30 @@ $('sEx').addEventListener('click',e=>{
 
 // tablet pictures in the stock chips
 $('sTabs').querySelectorAll('input[data-v]').forEach(i=>{if(i.dataset.v!=='h')i.nextElementSibling.insertAdjacentHTML('afterbegin',tpHtml(i.dataset.v,false,18));});
-function renderSimple(){renderSimpleCore();renderNomo();renderTtr();}
+/* the answer bar: read from the results just drawn, so the two always agree */
+function renderBar(){
+  const o=$('sOut'),v=[...o.querySelectorAll('.sm-tiles .tile .v')].map(e=>e.textContent.trim()),bl=sBleed(),inr=num('sInr'),sg=suggest(inr,sTarget());
+  let c='',h='';
+  if(bl==='major'){c='bad';h='<b>'+L('Serious bleeding: stop warfarin and treat now','เลือดออกรุนแรง: หยุดวาร์ฟารินและรักษาทันที')+'</b>';}
+  else{
+    if(bl==='minor'){c='warn';h+='<b>'+L('Minor bleeding: do not increase the dose','เลือดออกเล็กน้อย: ห้ามเพิ่มขนาดยา')+'</b>';}
+    if(sg&&sg.hold){c=sg.crit?'bad':'warn';h+='<b>'+sg.hold+'</b>';}
+    if(sg&&sg.crit)h+='<div class="t">'+L('INR '+fmt(inr)+' needs more than a dose table.','INR '+fmt(inr)+' ต้องดูแลมากกว่าการปรับตารางยา')+'</div>';
+    else if(v.length>2&&(sg||sSel!==0||sMan))h+='<div class="n">'+v[0]+' <small>('+v[1].replace(' %','%')+')</small></div>'+(sg&&sg.b==='h3'?'':'<div class="t">'+L('Next INR ','ตรวจ INR ครั้งหน้า ')+v[2]+'</div>'); /* INR 5 or more: recheck before restarting, not at the next visit */
+    else if(!(sg&&sg.hold))h='';
+  }
+  const b=$('sBar');b.className='sbar noprint '+c;b.dataset.on=h?'1':'';
+  h=h?'<div>'+h+'</div><button type="button">'+(v.length>2&&!(sg&&sg.crit)?L('Schedule','ตารางยา'):L('Details','รายละเอียด'))+' ↓</button>':'';
+  if(b.dataset.h!==h){b.dataset.h=h;b.innerHTML=h;} /* leaving a field draws again: keep the button, or the tap that did it is lost */
+  placeBar();
+}
+function placeBar(){
+  const b=$('sBar'),on=!!b.dataset.on&&document.body.dataset.mode==='simple'&&$('sOut').getBoundingClientRect().top>window.innerHeight-130;
+  b.hidden=!on;document.body.classList.toggle('has-sbar',on);
+}
+window.addEventListener('scroll',placeBar,{passive:true});window.addEventListener('resize',placeBar);
+$('sBar').addEventListener('click',e=>{if(e.target.closest('button'))$('sOut').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'});});
+function renderSimple(){renderSimpleCore();renderNomo();renderTtr();renderBar();}
 $('sBl').addEventListener('change',()=>renderSimple());
 renderTtrRows();
 
@@ -3368,6 +3404,7 @@ $('infoModal').addEventListener('click',e=>{if(e.target.id==='infoModal'||e.targ
 
 /* changelog */
 const changelogData=[
+  {version:'v1.26.0',date:'December 24, 2026',features:['Simple view: the new weekly dose, any advice to hold, and the next INR date stay in a bar at the bottom of the screen until the schedule is in view.'],bugs:[]},
   {version:'v1.25.0',date:'December 7, 2026',features:['INR-rise rule: added the study behind the warning (Metersky 2016), one that found no extra bleeding after cardiac surgery (Olson 2019), and marked which parts are hospital practice with no study. The rule itself is unchanged.','INR 5–8.9 without bleeding now follows the Thai guideline in the Detailed view: vitamin K₁ 1 mg orally (Table 3), or 1–2.5 mg orally with bleeding risk (p. 20–21). CHEST 2012 and ASH 2018, which do not advise routine vitamin K, are shown as the differing view.','Checked against full texts: restart after a GI bleed no longer gives unsupported day ranges; INR target after ICH reversal is below 1.4; vitamin K in non-major bleeding is marked as clinical judgement; the starting-dose table cites Crowther 1997.','Restart after intracranial haemorrhage now follows AHA/ASA 2022: about 7–8 weeks may be considered in AF (was “4–8 weeks”); early resumption for a mechanical valve, without the former “1–2 weeks”.','Reference audit: two wrong citations corrected (the AF guideline now sits on the major bleeding row, not INR 9; VTE overlap now cites the CHEST 2012 VTE chapter, not ASH 2018), more links added, and phak khan song (Colubrina asiatica, 147 µg/100 g) added to the vitamin K table.','References at the bottom of the page now look like the Bronchodilator guide: one folded list, grouped and numbered, with links and what each source is used for. The quick reference table uses the same numbers.','Shorter subtitle under the title.','Simple view: a “Bleeding now?” switch (No / Minor / Serious). Serious bleeding hides the weekly schedule and shows the Thai guideline steps; minor bleeding warns and blocks a dose increase. Detailed view picks up the bleed when you switch.','Detailed view audit: Auto-read now asks you to confirm a bleed, a procedure or a newly started drug before the plan changes; negated, allergy and past-history mentions are ignored; a target INR range is no longer read as today’s INR; each new note clears what the previous one filled in.','Dosing fixes: bridging day −1 is half the daily dose when CrCl < 30; no dose increase for an inducer while the INR is high (or decrease while low); emergency surgery follows the PCC stock; INR ≥ 9 now gets oral vitamin K as in the Thai guideline and the Simple view; fewer false drug matches (inh, ensure, ASA class).','The Interactions box now stays put when you change filter; the list scrolls inside it with the search and filters pinned on top.','The Simple / Detailed switch now flows from one side to the other like liquid.','Smoother motion: pop-ups ease in and out, buttons respond when pressed and folding tabs slide. Turned off when your device asks for reduced motion.','Header buttons (version, donate, language, theme) now look like the Bronchodilator guide’s round pills.','Interactions: each column has foldable Drugs and Foods &amp; herbs tabs with counts, closed until tapped (they open on search), plus Expand all.','Interactions: now lists every drug, food and herb named in CHEST 2012 Table 1, the FDA warfarin label and Thai HA 2010, each with its sources and level of evidence, plus a “No meaningful effect” group. The Detailed view’s medication reader also flags these (monitor only).','Audited against the sources: methimazole / PTU now “either direction” (their labels say warfarin activity may increase); corticosteroid, dronedarone and statin notes corrected.','Interactions: each column is sorted alphabetically, drugs first and then foods.','Interactions: drugs and foods are now in one searchable pop-up, split into Increased INR and Decreased INR (plus either direction, bleeding risk and effect not known). Drugs are indigo with a pill, foods and herbs green with a leaf, matching the colour of their filter buttons. Tabs: All, Drugs, Foods &amp; herbs and the vitamin K table. Hover, tap or long-press for the mechanism, advice and evidence; where the sources give no mechanism it says so.'],bugs:[]},
   {version:'v1.12.2',date:'November 11, 2026',features:[],bugs:['Printed sheet: the “No measured value yet” line under the vegetable list was confusing; those four vegetables (holy basil, ivy gourd leaves, wild betel leaves, water spinach) are now listed by name with the others.']},
   {version:'v1.12.1',date:'November 6, 2026',features:['Foods &amp; INR: the Thai guideline’s “also avoid” items were checked against PubMed and CHEST. Green tea in large amounts, coenzyme Q10 and chlorella now sit under “May lower the INR” and high-dose steroids under “May raise the INR”, each with its evidence level and reference. Vegetable-extract tablets, chlorophyll tablets and alfalfa have no INR report, so they stay in a small “effect not known” box.'],bugs:['Printed patient sheet: the Thai guideline’s “Also avoid” list was shown under “May RAISE the INR”, and vitamin K was in it. That list now has its own box under the two columns (the guideline does not say which way they move the INR), and vitamin K products, including high-dose vitamin K, are in “May LOWER the INR”.']},
