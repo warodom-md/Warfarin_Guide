@@ -781,6 +781,7 @@ body[data-mode="simple"]{padding-bottom:0!important}
 .sm-adj button[aria-pressed="true"] b,.sm-adj button[aria-pressed="true"] span,.sm-adj button[aria-pressed="true"] i{color:var(--on-accent)}
 .sm-adj button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .sm-sg{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--warn-wash);border:1px solid var(--warn-line);font-size:13px}
+.sm-sg small{display:block;margin-top:4px;font-size:12px;color:var(--ink-2)}
 .sm-sg.bad{background:var(--bad-wash);border-color:var(--bad-line)}
 .sm-sg.info{background:var(--surface-2);border-color:var(--rule)}
 .sm-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
@@ -1964,7 +1965,20 @@ function schedHtml(s,holdN){
   return h;
 }
 
-/* ---------- maintenance logic (CHEST 2012 · ASH 2018 · Thai HA nomogram) ---------- */
+/* ---------- maintenance logic (Thai HA 2010 plan; CHEST 2012 and ASH 2018 shown beside it) ---------- */
+function otherGuides(inr,tg,b){
+  const x=r1(inr),dev=r1(x<tg.lo?tg.lo-x:x>tg.hi?x-tg.hi:0),wk='; recheck within 1 week after a dose change',c=[];
+  const th={vlow:'Increase 10–20%'+wk,low:'Increase 5–10%, or keep the dose and recheck sooner if only slightly low'+wk,in:'Same dose; recheck at least every 4 weeks, or every 2 weeks if INRs are unstable',
+    h1:'Reduce 5–10%, or keep the dose and recheck sooner if only slightly high'+wk,h2:'Hold 1 day, then reduce 10%'+wk,h3:'Omit 1–2 doses, vitamin K₁ 1 mg PO (1–2.5 mg if bleeding risk is high), monitor closely, then restart about 20% lower',crit:'Stop, vitamin K₁ 5–10 mg PO (Table 3) or 2.5–5 mg PO (text), monitor closely'}[b];
+  if(b==='in')c.push('Same dose; if INRs are consistently stable, recheck up to every 12 weeks (2B)');
+  else if(dev<=0.5)c.push('If INRs were stable before: keep the dose and recheck in 1–2 weeks (2C)');
+  if(x>10)c.push('Give oral vitamin K (2C)'); else if(x>=4.5)c.push('No routine vitamin K (2B)');
+  if(!c.length)c.push('No set dose step for this INR');
+  const a=b==='in'?'If INRs are stable, recheck every 6–12 weeks':x>=10?'Its high-INR advice covers INR 4.5–10 only':x>4.5?'Stop warfarin for a time, without vitamin K':'No set dose step; after a dose change, recheck within 4 weeks';
+  return '<h4>What each guideline says at this INR</h4><table class="dose"><thead><tr><th>Guideline</th><th>Without bleeding</th></tr></thead><tbody>'
+    +[['Thai HA 2010 (this plan)',th],['CHEST 2012',c.join('. ')],['ASH 2018 (written for VTE)',a]].map((r,i)=>`<tr${i?'':' class="pick"'}><td>${r[0]}</td><td>${r[1]}.</td></tr>`).join('')+'</tbody></table>'
+    +(tg.lo===2&&tg.hi===3?'':'<div class="hint">The Thai table is written for target 2.0–3.0; the same steps are shifted to your target (app adaptation).</div>');
+}
 function maintPlan(inr,tg,ctx){
   const b=band(inr,tg.lo,tg.hi), P={band:b,notes:[],refs:[]};
   const hiBleed=ctx.bleedRf.size>0||(ctx.age!=null&&ctx.age>=75);
@@ -1989,26 +2003,26 @@ function maintPlan(inr,tg,ctx){
       P.warf.s=P.pct===0?'Single INR ≤ 0.5 above range with stable history / clear cause → keep dose, recheck 1–2 wk (CHEST 2012, 2C)':'Reduce weekly dose';
       break;
     case 'h2':
-      P.pct=ctx.transient?-5:-10;P.rng='↓ 10% ± hold 1 dose';
-      P.warf={st:'hold',v:'Hold 0–1 dose',s:'Then resume at the reduced weekly dose'};P.hold=1;
+      P.pct=-10;P.rng='↓ 10%, hold 1 day';
+      P.warf={st:'hold',v:'Hold 1 day',s:'Then resume at the reduced weekly dose (Thai HA 2010 Table 3)'};P.hold=1;
       break;
     case 'h3':
-      P.pct=ctx.transient?-10:-15;P.rng='↓ 10–20%, hold 1–2 doses';
+      P.pct=-20;P.rng='↓ about 20%, hold 1–2 doses';
       P.warf={st:'hold',v:'Hold 1–2 doses',s:'Until INR back in range, then resume reduced'};P.hold=2;
       P.vitK=hiBleed?{st:'give',v:'1–2.5 mg PO',s:'Thai HA 2010 (p. 20–21): bleeding risk present, vitamin K₁ 1–2.5 mg orally. CHEST 2012 and ASH 2018 do not advise routine vitamin K here'}:{st:'give',v:'1 mg PO',s:'Thai HA 2010 Table 3: omit 1–2 doses, vitamin K₁ 1 mg orally (its text mentions vitamin K only with bleeding risk). CHEST 2012 and ASH 2018 do not advise routine vitamin K here'};
       break;
     case 'crit':
-      P.pct=-20;P.rng='↓ 15–20% when resumed';
+      P.pct=-20;P.rng='↓ about 20% when resumed (the Thai guideline gives no figure here)';
       P.warf={st:'give',v:'Stop (hold)',s:'Hold until INR back in range; then resume reduced'};P.hold=3;
-      P.vitK={st:'give',v:'2.5–5 mg PO',s:'INR ≥ 9 without bleeding: stop and give oral vitamin K (Thai HA 2010; its Table 3 gives 5–10 mg; CHEST 2012 sets the threshold at > 10). IV ampoule (10 mg/mL) may be given orally. Recheck INR in 24 h; repeat if still > 10'};
+      P.vitK={st:'give',v:'5–10 mg PO',s:'INR ≥ 9 without bleeding: stop and give oral vitamin K₁ 5–10 mg (Thai HA 2010 Table 3). Its text gives 2.5–5 mg (p. 21). CHEST 2012 sets the threshold at > 10. IV ampoule (10 mg/mL) may be given orally. Recheck INR in 24 h; repeat if still > 10'};
       break;
   }
   // recheck interval
   const ipd=ctx.setting==='ipd';
   const ch=P.pct!==0||P.hold;
   P.next=ipd?(b==='crit'?'12–24 h':'Daily'):
-    b==='crit'?'24 h':b==='h3'?'1–3 days':b==='h2'?'3–7 days':ch?'1–2 weeks':b==='in'?(ctx.stable?'4–12 weeks':'2–4 weeks'):'1–2 weeks';
-  P.nextS=ipd?'While inpatient; at discharge INR within 3–7 days':b==='in'&&ctx.stable?'Up to 12 wk if consistently stable (CHEST 2012 2B)':'';
+    b==='crit'?'24 h':b==='h3'?'Before restarting':ch?'Within 1 week':b==='in'?(ctx.stable?'Within 4 weeks':'2–4 weeks'):'1–2 weeks';
+  P.nextS=ipd?'While inpatient; at discharge INR within 3–7 days':b==='crit'?'':b==='h3'?'After 1–2 held doses; monitor closely (Thai HA 2010)':ch?'After a dose change (Thai HA 2010 p. 18)':b==='in'?'At least every 4 weeks, or 2 if unstable (Thai HA 2010 p. 18)':'';
   return P;
 }
 /* INR trajectory: UW Health inpatient rule + restart-after-interruption context. Each line carries its source. */
@@ -2205,7 +2219,7 @@ function render(){
     D=drugAdjust(P.pct/100,b);
     const tot=pctOv==='auto'?D.total:(+pctOv)/100;
     if(D.nw.length&&!['crit','h3'].includes(b)){P.next=c.setting==='ipd'?'Daily':'3–5 days';P.nextS='New interacting drug — then weekly until stable';}
-    else if(c.setting!=='ipd'&&Math.abs(tot)>0.001&&b==='in'){P.next='1–2 weeks';P.nextS='Dose changed';}
+    else if(c.setting!=='ipd'&&Math.abs(tot)>0.001&&!['crit','h3'].includes(b)){P.next='Within 1 week';P.nextS='After a dose change (Thai HA 2010 p. 18)';}
     if(R&&R.next){P.next=R.next;P.nextS=R.nextS;}
     newW=cw?cw.total*(1+tot):null;
     acts.warf=P.warf; acts.vitK=P.vitK;
@@ -2215,21 +2229,22 @@ function render(){
     tiles.push(tile('Next INR',P.next,P.nextS));
     let h=`<div class="verdict">${BAND_LBL[b]} — ${P.warf.v.toLowerCase()==='continue'?'':`<b>${P.warf.v}</b>, `}${tot===0?'<b>keep the same weekly dose</b>':`<b>${tot>0?'increase':'reduce'} weekly dose by ${Math.abs(Math.round(tot*100))}%</b>`}${newW?` → <b>${fmt(sch?sch.total:newW)} mg/week</b>`:''}</div>`;
     const tgw=tg.hi-tg.lo;
-    h+=`<div class="brk">${[['vlow',`< ${fmt(r1(tg.lo-0.5))}`,'↑10–20%'],['low',`${fmt(r1(tg.lo-0.5))}–${fmt(r1(tg.lo-0.1))}`,'↑5–10%'],['in',`${fmt(tg.lo)}–${fmt(tg.hi)}`,'same'],['h1',`${fmt(r1(tg.hi+0.1))}–${fmt(r1(Math.min(tg.hi+1,5)-0.1))}`,'↓5–10%'],['h2',tg.hi+1<5?`${fmt(r1(tg.hi+1))}–4.9`:null,'hold 0–1, ↓10%'],['h3','5–8.9','hold 1–2, ↓10–20%'],['crit','≥ 9','hold, vit K PO']].filter(x=>x[1]).map(x=>`<span class="${x[0]===b?'on':''}">${x[1]}: ${x[2]}</span>`).join('')}</div>`;
+    h+=`<div class="brk">${[['vlow',`< ${fmt(r1(tg.lo-0.5))}`,'↑10–20%'],['low',`${fmt(r1(tg.lo-0.5))}–${fmt(r1(tg.lo-0.1))}`,'↑5–10%'],['in',`${fmt(tg.lo)}–${fmt(tg.hi)}`,'same'],['h1',`${fmt(r1(tg.hi+0.1))}–${fmt(r1(Math.min(tg.hi+1,5)-0.1))}`,'↓5–10%'],['h2',tg.hi+1<5?`${fmt(r1(tg.hi+1))}–4.9`:null,'hold 1 day, ↓10%'],['h3','5–8.9','hold 1–2, ↓~20%'],['crit','≥ 9','hold, vit K PO']].filter(x=>x[1]).map(x=>`<span class="${x[0]===b?'on':''}">${x[1]}: ${x[2]}</span>`).join('')}</div>`;
     h+=`<ul class="it">`+li('dot',P.warf.s||'—')+P.notes.map(n=>li('dot',n)).join('');
     if(R){R.flags.forEach(x=>{h+=li('flag',x);});R.notes.forEach(x=>{h+=li('dot',x);});}
     if(D.active.length) h+=li('flag',`New interacting drug${D.active.length>1?'s':''}: ${D.active.map(d=>`${d.name} (${d.pct>0?'+':''}${d.pct}%)`).join(', ')}`,D.how+'. Recheck INR in 3–5 days.');
     D.nw.filter(d=>!d.pct).forEach(d=>{h+=li('flag',`${d.name} started — no fixed empiric change; ${d.rng}`,d.note);});
     D.stopped.forEach(d=>{h+=li('flag',`${d.name} recently stopped — expect INR to ${d.eff==='up'?'fall':d.eff==='down'?'rise':'change'}; recheck INR within 1 week${d.id==='amio'?' and repeatedly over 1–3 months':''}`,d.note);});
     h+=`</ul>`;
+    h+=otherGuides(c.inr,tg,b);
     const opts=[-30,-25,-20,-15,-10,-5,0,5,10,15,20,25,30,50];
     h+=`<div class="row" style="margin:8px 0"><label class="fld" style="flex-direction:row;align-items:center;gap:8px"><span>Weekly change</span><select id="pctOv" style="width:auto"><option value="auto"${pctOv==='auto'?' selected':''}>Auto (${D.total>0?'+':''}${Math.round(D.total*100)}%)</option>${opts.map(o=>`<option value="${o}"${pctOv===String(o)?' selected':''}>${o>0?'+':''}${o}%</option>`).join('')}</select></label><span class="muted" style="font-size:12px">Recommended range: ${P.rng}</span></div>`;
-    if(P.hold){const td=todayIdx();const hd=P.hold>=3?'until INR in range':`${P.hold===1?'tonight (0–1 dose)':'tonight and tomorrow (1–2 doses)'}`;h+=`<div class="alert w" style="margin:6px 0"><b class="h">Hold ${hd}</b>${P.hold>=3?'Recheck INR in 24 h':'Recheck INR before restarting if possible'}, then start the schedule below from the next ${P.hold>=2?'eligible':DAYS_L[(td+1)%7]} dose.</div>`;}
+    if(P.hold){const td=todayIdx();const hd=P.hold>=3?'until INR in range':`${P.hold===1?'tonight (1 dose)':'tonight and tomorrow (1–2 doses)'}`;h+=`<div class="alert w" style="margin:6px 0"><b class="h">Hold ${hd}</b>${P.hold>=3?'Recheck INR in 24 h':'Recheck INR before restarting if possible'}, then start the schedule below from the next ${P.hold>=2?'eligible':DAYS_L[(td+1)%7]} dose.</div>`;}
     if(newW) h+=`<h4>New weekly schedule — ${fmt(newW)} mg calculated</h4>`+schedHtml(sch);
     else h+=`<div class="hint w">Enter the current mg/day in 03 to calculate the new weekly dose and tablet schedule.</div>`;
     if(c.setting==='ipd') h+=`<h4>Inpatient points</h4><ul class="it">${li('dot','Daily INR while adjusting, antibiotics, poor intake or NPO; expect INR to rise with acute illness / sepsis / hepatic congestion.')}${li('dot','If NPO or procedure likely in the next days, hold rather than re-dose; avoid IM injections.')}${li('dot','Discharge: give a written weekly table (as above) and an INR appointment in 3–7 days if the dose changed.')}</ul>`;
     else h+=`<h4>OPD points</h4><ul class="it">${li('dot','Give the patient the weekly table and fixed odd-dose days; take warfarin at the same time each evening.')}${li('dot','Ask about missed doses, new drugs/herbals, alcohol, diet (green vegetables), illness at every visit.')}${li('dot','Warning signs to return: black stool, haematuria, severe headache, prolonged bleeding.')}</ul>`;
-    body+=sec('c','D','Dose adjustment','INR-guided weekly dose · CHEST 2012 · ASH 2018 · Thai HA nomogram',h);
+    body+=sec('c','D','Dose adjustment','Thai HA 2010 plan · CHEST 2012 and ASH 2018 compared',h);
     note.push(`Band: ${BAND_LBL[b]}. Warfarin: ${P.warf.v}. Weekly change ${tot>0?'+':''}${Math.round(tot*100)}%${newW?` → ${fmt(sch?sch.total:newW)} mg/wk`:''}.`);
     if(sch) note.push('Schedule: '+sch.days.map((o,i)=>`${DAYS[i]} ${fmt(o.mg)}`).join(', '));
     note.push(`Vitamin K: ${P.vitK.v}. Next INR: ${P.next}.`);
@@ -2435,8 +2450,8 @@ function render(){
   /* ===== quick reference ===== */
   let q=`<div class="tblwrap"><table class="dose"><thead><tr><th>Situation</th><th>Warfarin</th><th>Vitamin K</th><th>PCC / FFP</th></tr></thead><tbody>
   <tr><td>INR above range, &lt; 5, no bleed</td><td>Hold 0–1 dose, ↓ 5–10%</td><td>No</td><td>No</td></tr>
-  <tr><td>INR 5–8.9, no bleed</td><td>Hold 1–2 doses, ↓ 10–20%</td><td>1 mg PO; 1–2.5 mg PO if high bleed risk ${refNo('thai')} (CHEST / ASH: not routine ${refNo('holbrook','witt')})</td><td>No</td></tr>
-  <tr><td>INR ≥ 9, no bleed</td><td>Hold</td><td><b>2.5–5 mg PO</b> ${refNo('thai','holbrook')}</td><td>No</td></tr>
+  <tr><td>INR 5–8.9, no bleed</td><td>Hold 1–2 doses, ↓ about 20%</td><td>1 mg PO; 1–2.5 mg PO if high bleed risk ${refNo('thai')} (CHEST / ASH: not routine ${refNo('holbrook','witt')})</td><td>No</td></tr>
+  <tr><td>INR ≥ 9, no bleed</td><td>Hold</td><td><b>5–10 mg PO</b> (Thai table) or 2.5–5 mg PO (Thai text) ${refNo('thai')}</td><td>No</td></tr>
   <tr><td>Non-major bleed</td><td>Hold 1–2 doses</td><td>Not routine; 1–2.5 mg PO if INR ≥ 4.5 is clinical judgement (no listed source)</td><td>No ${refNo('tomaselli')}</td></tr>
   <tr><td>Major bleed</td><td><b>Stop</b></td><td><b>5–10 mg IV</b> slow</td><td><b>4F-PCC</b> by INR or 1000 IU fixed; FFP 10–15 mL/kg only if no PCC ${refNo('tomaselli','joglar')}</td></tr>
   <tr><td>ICH</td><td><b>Stop</b></td><td><b>10 mg IV</b></td><td><b>4F-PCC</b> if INR ≥ 2 (COR 1), consider if 1.3–1.9; fixed 1500 IU ${refNo('greenberg','frontera','tomaselli')}</td></tr>
@@ -2552,7 +2567,7 @@ function thBand(inr,tg){const b=band(inr,tg.lo,tg.hi);return b==='h3'&&r1(inr)>=
 function suggest(inr,tg){
   if(inr==null) return null;
   const b=thBand(inr,tg),r=THNOMO.find(x=>x.k===b);
-  return {b,p:r.p,hold:NT(r,'hold'),crit:r.crit,txt:NT(r,'txt')+(r.sub?' '+NT(r,'sub'):'')};
+  return {b,p:r.p,hold:NT(r,'hold'),crit:r.crit,txt:NT(r,'txt'),sub:NT(r,'sub')};
 }
 function syncSTabsFromMain(){
   $('sTabs').querySelectorAll('input').forEach(i=>{const m=i.dataset.v==='h'?$('halves'):$('tabs').querySelector('input[value="'+i.dataset.v+'"]');if(m)i.checked=m.checked;});
@@ -2625,7 +2640,7 @@ function renderSimpleCore(){
   $('sOut').classList.toggle('no-sheet',!!(sg&&sg.crit));
   $('sAdj').innerHTML=PCTS.map(pc=>{const v=W!=null&&W>0?W*(1+pc/100):null;const sug=sg&&sg.p.includes(pc)&&!(bl==='minor'&&pc>0);
     return `<button type="button" data-p="${pc}" aria-pressed="${pc===sSel}" class="${pc>0?'up':pc<0?'dn':'eq'}${sug?' sug':''}"><b>${pc===0?L('Same','เท่าเดิม'):(pc>0?'+':'−')+Math.abs(pc)+'%'}</b><span>${v!=null?fmt(r2(v))+' '+MG:'—'}</span>${sug?'<i>'+L('suggested','แนะนำ')+'</i>':''}</button>`;}).join('');
-  $('sHint').innerHTML=sg?`<div class="sm-sg${sg.crit?' bad':''}">INR <b>${fmt(inr)}</b> (${L('target','เป้าหมาย')} ${fmt(tg.lo)}–${fmt(tg.hi)}): ${sg.txt} ${SRC('Thai HA 2010')}</div>`
+  $('sHint').innerHTML=sg?`<div class="sm-sg${sg.crit?' bad':''}">INR <b>${fmt(inr)}</b> (${L('target','เป้าหมาย')} ${fmt(tg.lo)}–${fmt(tg.hi)}): ${sg.txt} ${SRC('Thai HA 2010 · Table 3')}${sg.sub?`<small>${sg.sub}</small>`:''}</div>`
     :'<div class="sm-sg info">'+L('Enter today’s INR to see the suggested change. Before changing the dose, ask about missed doses, new drugs or herbs, illness and diet.','ใส่ค่า INR วันนี้เพื่อดูการปรับยาที่แนะนำ ก่อนปรับยาให้ถามเรื่องการลืมกินยา ยาหรือสมุนไพรใหม่ การเจ็บป่วย และอาหาร')+'</div>';
   if(bl==='major'){
     const detail='<button type="button" class="btn pri" data-mode-set="detailed">'+L('Open bleeding plan (Detailed) →','เปิดแผนจัดการเลือดออก (แบบละเอียด) →')+'</button>';
@@ -2642,15 +2657,19 @@ function renderSimpleCore(){
   if(!sch){$('sOut').innerHTML='<div class="sm-empty">'+L('Tick at least one tablet strength in stock.','เลือกขนาดเม็ดยาที่มีอย่างน้อย 1 ขนาด')+'</div>';return;}
   const actual=(sch.total/W-1)*100,td=todayIdx();
   const tot={};sch.days.forEach(o=>Object.keys(o.parts).forEach(s=>{tot[s]=(tot[s]||0)+o.parts[s];}));
-  const next=new Date(Date.now()+weeks*7*864e5);
-  const dTh=next.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'}),dEn=next.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
   const wk=n=>L(n+' week'+(n>1?'s':''),n+' สัปดาห์');
+  /* Next INR follows Thai HA 2010 p.18 and p.20-21, not the visit chosen above when that is later */
+  const soon=sg&&{crit:['24 h','24 ชม.','bad','not the follow-up time chosen above','ไม่ใช้ระยะนัดที่เลือกไว้ด้านบน'],h3:['Before restarting','ก่อนเริ่มยาใหม่','warn','after holding 1–2 doses','หลังงดยา 1–2 มื้อ']}[sg.b];
+  const cap=Math.abs(actual)>0.05||(sg&&sg.b==='h2')?[1,'within 1 week after a dose change','ภายใน 1 สัปดาห์หลังปรับยา']:!sg?null:sg.b==='in'?[4,'at least every 4 weeks','อย่างน้อยทุก 4 สัปดาห์']:[2,'at least every 2 weeks until in range','อย่างน้อยทุก 2 สัปดาห์จนเข้าช่วงเป้าหมาย'];
+  const early=cap&&weeks>cap[0],nw=early?cap[0]:weeks;
+  const next=new Date(Date.now()+nw*7*864e5);
+  const dTh=next.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'}),dEn=next.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
   const tile=(k,v,s,cls)=>`<div class="tile ${cls||''}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
   let h=`<div class="sm-h noprint" data-zkey="New weekly schedule">${L('New weekly schedule <small>ตารางรับประทานยา · tablets to dispense</small>','ตารางยาสัปดาห์ใหม่ <small>ตารางรับประทานยา · จำนวนยาที่ต้องจ่าย</small>')}</div><div class="sm-printhead">ตารางรับประทานยาวาร์ฟาริน · Warfarin schedule — ${new Date().toLocaleDateString('th-TH',{day:'numeric',month:'long',year:'numeric'})}</div>`;
   const chg=(sch.manual?'<span class="sm-man">'+L('edited by hand','แก้ไขเอง')+'</span> · ':'')+(sSel===0?L('from the same dose','จากขนาดเดิม'):L('from ','จาก ')+(sSel>0?'+':'−')+Math.abs(sSel)+'%'+(sch.manual?'':L(' · nearest with tablets in stock',' · ใกล้เคียงที่สุดด้วยเม็ดยาที่มี')));
   h+='<div class="sm-tiles">'+tile(L('New weekly dose','ขนาดยาใหม่ต่อสัปดาห์'),fmt(sch.total)+'<small> '+L('mg/wk','มก./สัปดาห์')+'</small>',L(fmt(r2(sch.total/7))+' mg/day on average','เฉลี่ย '+fmt(r2(sch.total/7))+' มก./วัน'),Math.abs(actual)>0.05?'warn':'good')
     +tile(L('Change','การเปลี่ยนแปลง'),(actual>0.05?'+':actual<-0.05?'−':'')+Math.abs(actual).toFixed(1)+'<small> %</small>',chg)
-    +(sg&&sg.crit?tile(L('Next INR','นัดตรวจ INR'),L('24 h','24 ชม.'),L('not the follow-up time chosen above','ไม่ใช้ระยะนัดที่เลือกไว้ด้านบน'),'bad'):tile(L('Next INR','นัดตรวจ INR'),L(dEn,dTh),L(dTh,dEn)+' · '+wk(weeks),'t-date'))+'</div>';
+    +(soon?tile(L('Next INR','นัดตรวจ INR'),L(soon[0],soon[1]),L(soon[3],soon[4]),soon[2]):tile(L('Next INR','นัดตรวจ INR'),L(dEn,dTh),L(dTh,dEn)+' · '+(early?L(cap[1],cap[2]):wk(nw)),'t-date'))+'</div>';
   h+=minorWarn;
   if(sg&&sg.hold) h+=`<div class="alert${sg.crit?'':' w'}"><b class="h">${sg.hold}</b>${sg.crit?L('This INR needs more than a dose table — switch to Detailed mode.','ค่า INR นี้ต้องดูแลมากกว่าการปรับตารางยา — ใช้มุมมองแบบละเอียด'):L('Then take the doses below.','จากนั้นรับประทานยาตามตารางด้านล่าง')}</div>`;
   h+=`<div class="sm-move noprint"><span>${L('Patient prefers other days? <b>Drag a day onto another</b>, or <b>tap two days</b>, to swap their doses.','ผู้ป่วยอยากกินยาวันอื่น? <b>ลากวันหนึ่งไปวางบนอีกวัน</b> หรือ<b>แตะสองวัน</b> เพื่อสลับขนาดยา')}${sch.custom?' <span style="color:var(--acc)">•</span> '+L('marks a day you changed.','คือวันที่แก้ไขแล้ว'):''}</span>${sMan?'<button type="button" class="btn" id="sManReset">'+L('Undo hand edits','ยกเลิกการแก้ไขเอง')+'</button>':sPref?'<button type="button" class="btn" id="sReorder">'+L('Reset to suggested days','กลับเป็นวันที่แนะนำ')+'</button>':''}${sManLost&&!sMan?'<span class="sm-man">'+L('Hand edits were cleared because the dose or tablets changed.','การแก้ไขเองถูกล้าง เพราะขนาดยาหรือเม็ดยาเปลี่ยน')+'</span>':''}${sPick!=null?'<span>'+L('Now tap the day to swap with '+DAYS[sPick]+'.','แตะวันที่จะสลับกับวัน'+TH_DAYS[sPick])+'</span>':''}</div>`;
@@ -2898,15 +2917,15 @@ $('sOut').addEventListener('click',e=>{
 
 /* ---------- Thai nomogram chart, TTR calculator, sample cases ---------- */
 const THNOMO=[
-  {k:'vlow',p:[10,20],act:'↑ 10–20%',dir:'up',txt:'Increase the weekly dose 10–20%.',sub:'Find the cause first (missed doses, diet, new drugs, illness). Recheck INR at least every 2 weeks until in range.'},
-  {k:'low',p:[5,10],act:'↑ 5–10%',dir:'up',txt:'Increase 5–10%, or keep the dose and recheck sooner to see the trend.',sub:'Waiting is reasonable if only slightly low, with no clear cause and low thrombotic risk.'},
+  {k:'vlow',p:[10,20],act:'↑ 10–20%',dir:'up',txt:'Increase the weekly dose 10–20%.',sub:'Guideline text: find the cause first (missed doses, diet, new drugs, illness). Recheck INR at least every 2 weeks until in range.'},
+  {k:'low',p:[5,10],act:'↑ 5–10%',dir:'up',txt:'Increase the weekly dose 5–10%.',sub:'Guideline text: or keep the dose and recheck sooner to see the trend, if only slightly low, with no clear cause and low thrombotic risk.'},
   {k:'in',p:[0],act:'Same dose',dir:'eq',txt:'Continue the same weekly dose.',sub:''},
-  {k:'h1',p:[-5,-10],act:'↓ 5–10%',dir:'dn',txt:'Reduce 5–10%, or keep the dose and recheck sooner if only slightly high with no clear cause.',sub:''},
+  {k:'h1',p:[-5,-10],act:'↓ 5–10%',dir:'dn',txt:'Reduce the weekly dose 5–10%.',sub:'Guideline text: or keep the dose and recheck sooner, if only slightly high with no clear cause.'},
   {k:'h2',p:[-10],act:'Hold 1 day → ↓ 10%',dir:'dn',hold:'Hold tonight’s dose (1 day), then start the new schedule',txt:'No bleeding: hold 1 day, then restart 10% lower.',sub:''},
-  {k:'h3',p:[-20],act:'Omit 1–2 doses → ↓ ~20%',dir:'dn',hold:'Hold 1–2 doses and recheck INR before restarting',txt:'No bleeding: omit 1–2 doses, recheck closely, restart about 20% lower.',sub:'Vitamin K₁ 1 mg PO (Table 3); 1–2.5 mg PO if bleeding risk is high; 2.5–5 mg PO if the INR must be corrected within 24 h (e.g. surgery).'},
-  {k:'crit',p:[-20],act:'Stop · vitamin K₁ PO',dir:'dn',hold:'Stop warfarin now',crit:true,txt:'No bleeding: stop warfarin and give oral vitamin K₁; recheck INR closely. Use Detailed mode for this patient.',sub:'Table 3: 5–10 mg PO. Text: 2.5–5 mg PO, INR back in range in 24–48 h; 1–2 mg PO more if still high.'},
+  {k:'h3',p:[-20],act:'Omit 1–2 doses · vitamin K₁ 1 mg PO',dir:'dn',hold:'Hold 1–2 doses and recheck INR before restarting',txt:'No bleeding: omit 1–2 doses and give vitamin K₁ 1 mg PO.',sub:'Guideline text: recheck closely and restart about 20% lower. Vitamin K₁ 1–2.5 mg PO if bleeding risk is high; 2.5–5 mg PO if the INR must be corrected within 24 h (e.g. surgery).'},
+  {k:'crit',p:[-20],act:'Stop · vitamin K₁ 5–10 mg PO',dir:'dn',hold:'Stop warfarin now',crit:true,txt:'No bleeding: stop warfarin and give vitamin K₁ 5–10 mg PO. Use Detailed mode for this patient.',sub:'Guideline text: vitamin K₁ 2.5–5 mg PO, recheck closely, INR back in range in 24–48 h; 1–2 mg PO more if still high.'},
   {k:'bleed',p:null,act:'Vitamin K₁ IV + FFP',dir:'dn',txt:'Major bleeding at any INR: vitamin K₁ 10 mg slow IV plus FFP (or PCC / rFVIIa by severity).',sub:'Repeat vitamin K₁ every 12 h if needed.'}];
-const NTH={"vlow":{"act":"↑ 10–20%","txt":"เพิ่มขนาดยาต่อสัปดาห์ 10–20%","sub":"หาสาเหตุก่อน (ลืมกินยา อาหาร ยาใหม่ การเจ็บป่วย) ตรวจ INR ซ้ำอย่างน้อยทุก 2 สัปดาห์จนเข้าช่วงเป้าหมาย"},"low":{"act":"↑ 5–10%","txt":"เพิ่ม 5–10% หรือคงขนาดยาเดิมแล้วตรวจ INR ซ้ำเร็วขึ้นเพื่อดูแนวโน้ม","sub":"รอดูได้ หากต่ำกว่าเป้าหมายเล็กน้อย ไม่มีสาเหตุชัดเจน และความเสี่ยงลิ่มเลือดต่ำ"},"in":{"act":"ขนาดเดิม","txt":"ให้ขนาดยาต่อสัปดาห์เท่าเดิม","sub":""},"h1":{"act":"↓ 5–10%","txt":"ลด 5–10% หรือคงขนาดยาเดิมแล้วตรวจซ้ำเร็วขึ้น หากสูงกว่าเป้าหมายเล็กน้อยและไม่มีสาเหตุชัดเจน","sub":""},"h2":{"act":"งด 1 วัน → ↓ 10%","hold":"งดยามื้อเย็นนี้ (1 วัน) แล้วเริ่มตารางยาใหม่","txt":"ไม่มีเลือดออก: งดยา 1 วัน แล้วเริ่มใหม่ในขนาดที่ลดลง 10%","sub":""},"h3":{"act":"งด 1–2 มื้อ → ↓ ~20%","hold":"งดยา 1–2 มื้อ และตรวจ INR ซ้ำก่อนเริ่มยาใหม่","txt":"ไม่มีเลือดออก: งดยา 1–2 มื้อ ติดตาม INR ใกล้ชิด แล้วเริ่มใหม่ในขนาดที่ลดลงประมาณ 20%","sub":"วิตามิน K₁ 1 มก. รับประทาน (ตารางที่ 3); 1–2.5 มก. หากเสี่ยงเลือดออกสูง; 2.5–5 มก. หากต้องแก้ INR ภายใน 24 ชม. (เช่น ก่อนผ่าตัด)"},"crit":{"act":"หยุดยา · วิตามิน K₁ รับประทาน","hold":"หยุด Warfarin ทันที","txt":"ไม่มีเลือดออก: หยุด Warfarin และให้วิตามิน K₁ ชนิดรับประทาน ติดตาม INR ใกล้ชิด ใช้มุมมองแบบละเอียดสำหรับผู้ป่วยรายนี้","sub":"ตารางที่ 3: 5–10 มก. รับประทาน; ในเนื้อหาแนวทาง: 2.5–5 มก. รับประทาน INR กลับเข้าช่วงใน 24–48 ชม. ให้เพิ่ม 1–2 มก. หากยังสูง"},"bleed":{"act":"วิตามิน K₁ ทางหลอดเลือดดำ + FFP","txt":"เลือดออกรุนแรงที่ INR ใดก็ตาม: วิตามิน K₁ 10 มก. ฉีดเข้าหลอดเลือดดำช้า ๆ ร่วมกับ FFP (หรือ PCC / rFVIIa ตามความรุนแรง)","sub":"ให้วิตามิน K₁ ซ้ำได้ทุก 12 ชม. หากจำเป็น"}};
+const NTH={"vlow":{"act":"↑ 10–20%","txt":"เพิ่มขนาดยาต่อสัปดาห์ 10–20%","sub":"เนื้อหาแนวทาง: หาสาเหตุก่อน (ลืมกินยา อาหาร ยาใหม่ การเจ็บป่วย) ตรวจ INR ซ้ำอย่างน้อยทุก 2 สัปดาห์จนเข้าช่วงเป้าหมาย"},"low":{"act":"↑ 5–10%","txt":"เพิ่มขนาดยาต่อสัปดาห์ 5–10%","sub":"เนื้อหาแนวทาง: หรือคงขนาดยาเดิมแล้วตรวจ INR ซ้ำเร็วขึ้นเพื่อดูแนวโน้ม หากต่ำกว่าเป้าหมายเล็กน้อย ไม่มีสาเหตุชัดเจน และความเสี่ยงลิ่มเลือดต่ำ"},"in":{"act":"ขนาดเดิม","txt":"ให้ขนาดยาต่อสัปดาห์เท่าเดิม","sub":""},"h1":{"act":"↓ 5–10%","txt":"ลดขนาดยาต่อสัปดาห์ 5–10%","sub":"เนื้อหาแนวทาง: หรือคงขนาดยาเดิมแล้วตรวจซ้ำเร็วขึ้น หากสูงกว่าเป้าหมายเล็กน้อยและไม่มีสาเหตุชัดเจน"},"h2":{"act":"งด 1 วัน → ↓ 10%","hold":"งดยามื้อเย็นนี้ (1 วัน) แล้วเริ่มตารางยาใหม่","txt":"ไม่มีเลือดออก: งดยา 1 วัน แล้วเริ่มใหม่ในขนาดที่ลดลง 10%","sub":""},"h3":{"act":"งด 1–2 มื้อ · วิตามิน K₁ 1 มก. รับประทาน","hold":"งดยา 1–2 มื้อ และตรวจ INR ซ้ำก่อนเริ่มยาใหม่","txt":"ไม่มีเลือดออก: งดยา 1–2 มื้อ และให้วิตามิน K₁ 1 มก. รับประทาน","sub":"เนื้อหาแนวทาง: ติดตาม INR ใกล้ชิด แล้วเริ่มใหม่ในขนาดที่ลดลงประมาณ 20% วิตามิน K₁ 1–2.5 มก. หากเสี่ยงเลือดออกสูง; 2.5–5 มก. หากต้องแก้ INR ภายใน 24 ชม. (เช่น ก่อนผ่าตัด)"},"crit":{"act":"หยุดยา · วิตามิน K₁ 5–10 มก. รับประทาน","hold":"หยุด Warfarin ทันที","txt":"ไม่มีเลือดออก: หยุด Warfarin และให้วิตามิน K₁ 5–10 มก. รับประทาน ใช้มุมมองแบบละเอียดสำหรับผู้ป่วยรายนี้","sub":"เนื้อหาแนวทาง: วิตามิน K₁ 2.5–5 มก. รับประทาน ติดตาม INR ใกล้ชิด INR กลับเข้าช่วงใน 24–48 ชม. ให้เพิ่ม 1–2 มก. หากยังสูง"},"bleed":{"act":"วิตามิน K₁ ทางหลอดเลือดดำ + FFP","txt":"เลือดออกรุนแรงที่ INR ใดก็ตาม: วิตามิน K₁ 10 มก. ฉีดเข้าหลอดเลือดดำช้า ๆ ร่วมกับ FFP (หรือ PCC / rFVIIa ตามความรุนแรง)","sub":"ให้วิตามิน K₁ ซ้ำได้ทุก 12 ชม. หากจำเป็น"}};
 const NT=(r,f)=>LANG==='th'&&NTH[r.k]&&NTH[r.k][f]!=null?NTH[r.k][f]:r[f];
 function nmRange(k,tg){
   const f=x=>(Math.round(x*10)/10).toFixed(1),lo=tg.lo,hi=tg.hi;
@@ -3039,7 +3058,7 @@ let ttRz;window.addEventListener('resize',()=>{clearTimeout(ttRz);ttRz=setTimeou
 /* sample cases */
 const SAMPLES=[
   {name:'Low INR 1.7',th:'INR ต่ำ 1.7',tth:'AF, 21 มก./สัปดาห์, INR 1.7 หลังลืมกินยา 1 สัปดาห์',title:'AF, 21 mg/week, INR 1.7 after a missed week',W:21,inr:1.7,tg:'2-3',wk:2,hist:[[-140,2.3],[-112,2.6],[-84,2.2],[-56,2.8],[-28,2.1],[0,1.7]]},
-  {name:'Stable, in range',th:'คงที่ อยู่ในช่วง',tth:'DVT, 18 มก./สัปดาห์, INR อยู่ในช่วงทุกครั้ง — นัดห่างขึ้นได้',title:'DVT, 18 mg/week, INRs all in range — longer follow-up',W:18,inr:2.5,tg:'2-3',wk:8,hist:[[-168,2.3],[-112,2.7],[-56,2.4],[0,2.5]]},
+  {name:'Stable, in range',th:'คงที่ อยู่ในช่วง',tth:'DVT, 18 มก./สัปดาห์, INR อยู่ในช่วงทุกครั้ง — นัดทุก 4 สัปดาห์',title:'DVT, 18 mg/week, INRs all in range — follow-up every 4 weeks',W:18,inr:2.5,tg:'2-3',wk:4,hist:[[-168,2.3],[-112,2.7],[-56,2.4],[0,2.5]]},
   {name:'INR 4.3',th:'INR 4.3',tth:'AF, 28 มก./สัปดาห์, INR 4.3 ไม่มีเลือดออก',title:'AF, 28 mg/week, INR 4.3 without bleeding',W:28,inr:4.3,tg:'2-3',wk:1,hist:[[-84,2.6],[-56,3.1],[-28,3.6],[0,4.3]]},
   {name:'INR 6.8',th:'INR 6.8',tth:'35 มก./สัปดาห์, INR 6.8 ไม่มีเลือดออก',title:'35 mg/week, INR 6.8 without bleeding',W:35,inr:6.8,tg:'2-3',wk:1,hist:[[-56,2.8],[-28,3.4],[0,6.8]]},
   {name:'Mechanical valve',th:'ลิ้นหัวใจเทียมโลหะ',tth:'ลิ้นหัวใจไมทรัลเทียมชนิดโลหะ เป้าหมาย 2.5–3.5, 30 มก./สัปดาห์, INR 2.0',title:'Mechanical mitral valve, target 2.5–3.5, 30 mg/week, INR 2.0',W:30,inr:2.0,tg:'2.5-3.5',wk:2,hist:[[-84,2.8],[-56,2.3],[-28,3.2],[0,2.0]]},
@@ -3478,7 +3497,7 @@ $('infoModal').addEventListener('click',e=>{if(e.target.id==='infoModal'||e.targ
 
 /* changelog */
 const changelogData=[
-  {version:'v1.26.0',date:'December 24, 2026',features:['The version number is now at the bottom of the page, as on the MED Library home page. Tap it to open this update log.','Simple view: the new weekly dose, any advice to hold, and the next INR date stay in a bar at the bottom of the screen until the schedule is in view.','Thai: the app now writes “Warfarin” in English. The schedule printed or saved as a picture for the patient keeps “วาร์ฟาริน”.','INR 9 or higher: Print, Download PNG and Copy are hidden in both views, because the patient should stop warfarin and not go home on the schedule. “Next INR” in the Simple view now says 24 hours, the same as the Detailed view.'],bugs:[]},
+  {version:'v1.26.0',date:'December 24, 2026',features:['The version number is now at the bottom of the page, as on the MED Library home page. Tap it to open this update log.','Simple view: the new weekly dose, any advice to hold, and the next INR date stay in a bar at the bottom of the screen until the schedule is in view.','Thai: the app now writes “Warfarin” in English. The schedule printed or saved as a picture for the patient keeps “วาร์ฟาริน”.','INR 9 or higher: Print, Download PNG and Copy are hidden in both views, because the patient should stop warfarin and not go home on the schedule. “Next INR” in the Simple view now says 24 hours, the same as the Detailed view.','Simple view and patient sheet: “Next INR” now follows the Thai guideline (Thai HA 2010): within 1 week after a dose change, at least every 2 weeks while out of range, and at least every 4 weeks when in range. An earlier visit you choose is kept. At INR 5.0 to 8.9 it says to recheck before restarting.','Simple view: the advice for each INR now shows the step from the Thai table (Table 3) first, with extra detail from the guideline text below it.','Detailed view: the plan now follows the Thai guideline: hold 1 day at INR 4.0 to 4.9, about 20% lower after INR 5.0 to 8.9, vitamin K₁ 5–10 mg orally at INR 9 or higher, and a recheck within 1 week after a dose change. A small table shows what CHEST 2012 and ASH 2018 say at the same INR.'],bugs:[]},
   {version:'v1.25.0',date:'December 7, 2026',features:['INR-rise rule: added the study behind the warning (Metersky 2016), one that found no extra bleeding after cardiac surgery (Olson 2019), and marked which parts are hospital practice with no study. The rule itself is unchanged.','INR 5–8.9 without bleeding now follows the Thai guideline in the Detailed view: vitamin K₁ 1 mg orally (Table 3), or 1–2.5 mg orally with bleeding risk (p. 20–21). CHEST 2012 and ASH 2018, which do not advise routine vitamin K, are shown as the differing view.','Checked against full texts: restart after a GI bleed no longer gives unsupported day ranges; INR target after ICH reversal is below 1.4; vitamin K in non-major bleeding is marked as clinical judgement; the starting-dose table cites Crowther 1997.','Restart after intracranial haemorrhage now follows AHA/ASA 2022: about 7–8 weeks may be considered in AF (was “4–8 weeks”); early resumption for a mechanical valve, without the former “1–2 weeks”.','Reference audit: two wrong citations corrected (the AF guideline now sits on the major bleeding row, not INR 9; VTE overlap now cites the CHEST 2012 VTE chapter, not ASH 2018), more links added, and phak khan song (Colubrina asiatica, 147 µg/100 g) added to the vitamin K table.','References at the bottom of the page now look like the Bronchodilator guide: one folded list, grouped and numbered, with links and what each source is used for. The quick reference table uses the same numbers.','Shorter subtitle under the title.','Simple view: a “Bleeding now?” switch (No / Minor / Serious). Serious bleeding hides the weekly schedule and shows the Thai guideline steps; minor bleeding warns and blocks a dose increase. Detailed view picks up the bleed when you switch.','Detailed view audit: Auto-read now asks you to confirm a bleed, a procedure or a newly started drug before the plan changes; negated, allergy and past-history mentions are ignored; a target INR range is no longer read as today’s INR; each new note clears what the previous one filled in.','Dosing fixes: bridging day −1 is half the daily dose when CrCl < 30; no dose increase for an inducer while the INR is high (or decrease while low); emergency surgery follows the PCC stock; INR ≥ 9 now gets oral vitamin K as in the Thai guideline and the Simple view; fewer false drug matches (inh, ensure, ASA class).','The Interactions box now stays put when you change filter; the list scrolls inside it with the search and filters pinned on top.','The Simple / Detailed switch now flows from one side to the other like liquid.','Smoother motion: pop-ups ease in and out, buttons respond when pressed and folding tabs slide. Turned off when your device asks for reduced motion.','Header buttons (version, donate, language, theme) now look like the Bronchodilator guide’s round pills.','Interactions: each column has foldable Drugs and Foods &amp; herbs tabs with counts, closed until tapped (they open on search), plus Expand all.','Interactions: now lists every drug, food and herb named in CHEST 2012 Table 1, the FDA warfarin label and Thai HA 2010, each with its sources and level of evidence, plus a “No meaningful effect” group. The Detailed view’s medication reader also flags these (monitor only).','Audited against the sources: methimazole / PTU now “either direction” (their labels say warfarin activity may increase); corticosteroid, dronedarone and statin notes corrected.','Interactions: each column is sorted alphabetically, drugs first and then foods.','Interactions: drugs and foods are now in one searchable pop-up, split into Increased INR and Decreased INR (plus either direction, bleeding risk and effect not known). Drugs are indigo with a pill, foods and herbs green with a leaf, matching the colour of their filter buttons. Tabs: All, Drugs, Foods &amp; herbs and the vitamin K table. Hover, tap or long-press for the mechanism, advice and evidence; where the sources give no mechanism it says so.'],bugs:[]},
   {version:'v1.12.2',date:'November 11, 2026',features:[],bugs:['Printed sheet: the “No measured value yet” line under the vegetable list was confusing; those four vegetables (holy basil, ivy gourd leaves, wild betel leaves, water spinach) are now listed by name with the others.']},
   {version:'v1.12.1',date:'November 6, 2026',features:['Foods &amp; INR: the Thai guideline’s “also avoid” items were checked against PubMed and CHEST. Green tea in large amounts, coenzyme Q10 and chlorella now sit under “May lower the INR” and high-dose steroids under “May raise the INR”, each with its evidence level and reference. Vegetable-extract tablets, chlorophyll tablets and alfalfa have no INR report, so they stay in a small “effect not known” box.'],bugs:['Printed patient sheet: the Thai guideline’s “Also avoid” list was shown under “May RAISE the INR”, and vitamin K was in it. That list now has its own box under the two columns (the guideline does not say which way they move the INR), and vitamin K products, including high-dose vitamin K, are in “May LOWER the INR”.']},
