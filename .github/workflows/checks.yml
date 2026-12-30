@@ -9,3 +9,5 @@ permissions:
 jobs:
   check:
     uses: warodom-md/warodom-md.github.io/.github/workflows/app-checks.yml@main
+    with:
+      tests: node test-doses.js

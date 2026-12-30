@@ -1523,6 +1523,7 @@ const setR=(n,v)=>{const e=document.querySelector(`input[name="${n}"][value="${v
 const cks=id=>new Set([...$(id).querySelectorAll('input[type=checkbox]:checked')].map(e=>e.value));
 const setCk=(id,v,on=true)=>{const e=$(id).querySelector(`input[value="${v}"]`);if(e)e.checked=on;};
 const num=id=>{const v=parseFloat($(id).value);return isFinite(v)?v:null;};
+const pos=id=>{const v=num(id);return v>0?v:null;}; /* an INR or weight of 0 or less is a typing slip: treated as not entered */
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const r1=x=>Math.round(x*10)/10, r2=x=>Math.round(x*100)/100;
 const fmt=x=>{if(x==null)return '—';const v=r2(x);return (Math.abs(v-Math.round(v))<1e-9?String(Math.round(v)):String(v));};
@@ -1901,14 +1902,14 @@ function target(){
 }
 const isValve=()=>['mav','mavr','mmv','onx'].includes($('ind').value);
 function curWeek(){
-  const v=[...document.querySelectorAll('#days input')].map(e=>parseFloat(e.value));
+  const v=[...document.querySelectorAll('#days input')].map(e=>parseFloat(e.value)).map(x=>x>=0?x:NaN);
   const n=v.filter(isFinite).length;
   if(!n) return null;
   const d=v.map(x=>isFinite(x)?x:0);
   return {days:d,total:d.reduce((a,b)=>a+b,0),complete:n===7};
 }
 function crcl(){
-  const age=num('age'),wt=num('wt');let cr=num('cr');
+  const age=num('age'),wt=pos('wt');let cr=pos('cr');
   if(age==null||wt==null||cr==null) return null;
   if($('crUnit').value==='umol') cr=cr/88.4;
   let c=(140-age)*wt/(72*cr); if(rv('sex')==='F') c*=0.85; return Math.round(c);
@@ -2204,7 +2205,7 @@ const tile=(k,v,s,cls)=>`<div class="tile ${cls||''}"><div class="k">${k}</div><
 let pctOv='auto', note=[];
 
 function ctxGet(){
-  return {setting:rv('setting'),sit:rv('sit'),inr:num('inr'),inrPrev:num('inrPrev'),age:num('age'),wt:num('wt'),hb:num('hb'),plt:num('plt'),
+  return {setting:rv('setting'),sit:rv('sit'),inr:pos('inr'),inrPrev:pos('inrPrev'),age:num('age'),wt:pos('wt'),hb:num('hb'),plt:num('plt'),
     stable:$('stable').checked,missed:$('missed').checked,transient:$('transient').checked,restart:$('restart').checked,rsDays:num('rsDays'),preW:num('preW'),inrGap:num('inrGap'),
     sens:cks('sens'),bleedRf:cks('bleedrf'),tehiSet:cks('tehi'),tehi:cks('tehi').size>0,crcl:crcl()};
 }
@@ -3314,7 +3315,7 @@ function renderSimpleCore(){
   $('sAdj').classList.toggle('off',bl==='major');
   /* while bleeding, never start from a dose increase */
   if(bl==='minor'&&sSel>0)sSel=0;
-  const W=num('sW'),weeks=+$('sWeeks').value,inr=num('sInr'),tg=sTarget(),sg=suggest(inr,tg),MG=L('mg','มก.');
+  const W=num('sW'),weeks=+$('sWeeks').value,inr=pos('sInr'),tg=sTarget(),sg=suggest(inr,tg),MG=L('mg','มก.');
   $('sOut').classList.toggle('no-sheet',!!(sg&&sg.crit));
   $('sAdj').innerHTML=PCTS.map(pc=>{const v=W!=null&&W>0?W*(1+pc/100):null;const sug=sg&&sg.p.includes(pc)&&!(bl==='minor'&&pc>0);
     return `<button type="button" data-p="${pc}" aria-pressed="${pc===sSel}" class="${pc>0?'up':pc<0?'dn':'eq'}${sug?' sug':''}"><b>${pc===0?L('Same','เท่าเดิม'):(pc>0?'+':'−')+Math.abs(pc)+'%'}</b><span>${v!=null?fmt(r2(v))+' '+MG:'—'}</span>${sug?'<i>'+L('suggested','แนะนำ')+'</i>':''}</button>`;}).join('');
@@ -3459,23 +3460,23 @@ function simpleText(){
   const sch=simpleView(W);if(!sch)return '';
   const weeks=+$('sWeeks').value,tot={};sch.days.forEach(o=>Object.keys(o.parts).forEach(s=>{tot[s]=(tot[s]||0)+o.parts[s];}));
   const act=(sch.total/W-1)*100;
-  if(LANG==='th')return `Warfarin ${fmt(W)} → ${fmt(sch.total)} มก./สัปดาห์ (${act>=0?'+':''}${act.toFixed(1)}%${sch.manual?', แก้ไขเอง':''})${num('sInr')!=null?', INR '+fmt(num('sInr')):''}\n`+sch.days.map((o,i)=>`${TH_DAYS[i]} ${fmt(o.mg)} มก. (${o.mg?tabTxt(o):'งดยา'})`).join('; ')+`\nจ่ายยาสำหรับ ${weeks} สัปดาห์: `+Object.keys(tot).sort((a,b)=>a-b).map(s=>`${s} มก. × ${Math.ceil(tot[s]*weeks-1e-9)} เม็ด`).join(', ');
-  return `Warfarin ${fmt(W)} → ${fmt(sch.total)} mg/week (${act>=0?'+':''}${act.toFixed(1)}%${sch.manual?', edited by hand':''})${num('sInr')!=null?', INR '+fmt(num('sInr')):''}\n`+sch.days.map((o,i)=>`${DAYS[i]} ${fmt(o.mg)} mg (${o.mg?tabTxt(o):'none'})`).join('; ')+`\nDispense for ${weeks} wk: `+Object.keys(tot).sort((a,b)=>a-b).map(s=>`${s} mg × ${Math.ceil(tot[s]*weeks-1e-9)}`).join(', ');
+  if(LANG==='th')return `Warfarin ${fmt(W)} → ${fmt(sch.total)} มก./สัปดาห์ (${act>=0?'+':''}${act.toFixed(1)}%${sch.manual?', แก้ไขเอง':''})${pos('sInr')!=null?', INR '+fmt(pos('sInr')):''}\n`+sch.days.map((o,i)=>`${TH_DAYS[i]} ${fmt(o.mg)} มก. (${o.mg?tabTxt(o):'งดยา'})`).join('; ')+`\nจ่ายยาสำหรับ ${weeks} สัปดาห์: `+Object.keys(tot).sort((a,b)=>a-b).map(s=>`${s} มก. × ${Math.ceil(tot[s]*weeks-1e-9)} เม็ด`).join(', ');
+  return `Warfarin ${fmt(W)} → ${fmt(sch.total)} mg/week (${act>=0?'+':''}${act.toFixed(1)}%${sch.manual?', edited by hand':''})${pos('sInr')!=null?', INR '+fmt(pos('sInr')):''}\n`+sch.days.map((o,i)=>`${DAYS[i]} ${fmt(o.mg)} mg (${o.mg?tabTxt(o):'none'})`).join('; ')+`\nDispense for ${weeks} wk: `+Object.keys(tot).sort((a,b)=>a-b).map(s=>`${s} mg × ${Math.ceil(tot[s]*weeks-1e-9)}`).join(', ');
 }
 function setMode(m,save){
   document.body.dataset.mode=m;$('simple').hidden=m!=='simple';placeBar();
   document.querySelectorAll('.modeseg [data-mode-set]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.modeSet===m)));
   if(m==='simple'){
     const cw=curWeek();if(num('sW')==null&&cw&&cw.total>0)$('sW').value=fmt(r2(cw.total));
-    if(num('sInr')==null&&num('inr')!=null)$('sInr').value=$('inr').value;
+    if(pos('sInr')==null&&num('inr')!=null)$('sInr').value=$('inr').value;
     const tg=target(),key=tg.lo+'-'+tg.hi;if([...$('sTgt').options].some(o=>o.value===key))$('sTgt').value=key;
     syncSTabsFromMain();
-    if(!sTouched){const sg=suggest(num('sInr'),sTarget());sSel=sg?sg.p[0]:0;}
+    if(!sTouched){const sg=suggest(pos('sInr'),sTarget());sSel=sg?sg.p[0]:0;}
     renderSimple();
   } else {
     const W=num('sW');
     if(W>0&&!curWeek()){const sch=buildSchedule(W);if(sch)document.querySelectorAll('#days input').forEach((e,i)=>e.value=fmt(sch.days[i].mg));}
-    if(num('inr')==null&&num('sInr')!=null)$('inr').value=$('sInr').value;
+    if(num('inr')==null&&pos('sInr')!=null)$('inr').value=$('sInr').value;
     /* carry a bleed ticked in Simple view into the bleeding plan */
     if(sBleed()!=='none'){setR('sit','bleed');setR('bsev',sBleed()==='major'?'major':'minor');}
     render();
@@ -3485,13 +3486,13 @@ function setMode(m,save){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-mode-set]');if(b)setMode(b.dataset.modeSet,true);});
 $('sAdj').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;sSel=+b.dataset.p;sTouched=true;renderSimple();});
 $('simple').addEventListener('input',e=>{
-  if(e.target.id==='sInr'){const sg=suggest(num('sInr'),sTarget());if(sg){sSel=sg.p[0];sTouched=false;}}
+  if(e.target.id==='sInr'){const sg=suggest(pos('sInr'),sTarget());if(sg){sSel=sg.p[0];sTouched=false;}}
   renderSimple();
 });
 $('simple').addEventListener('change',e=>{
   const v=e.target.dataset&&e.target.dataset.v;
   if(v){const m=v==='h'?$('halves'):$('tabs').querySelector('input[value="'+v+'"]');if(m){m.checked=e.target.checked;render();}}
-  if(e.target.id==='sTgt'){const sg=suggest(num('sInr'),sTarget());if(sg){sSel=sg.p[0];sTouched=false;}}
+  if(e.target.id==='sTgt'){const sg=suggest(pos('sInr'),sTarget());if(sg){sSel=sg.p[0];sTouched=false;}}
   renderSimple();
 });
 let sDrag=null;   /* {k:'day',d} | {k:'pill',d,s,h} | {k:'tray',s,h} */
@@ -3623,7 +3624,7 @@ function nmRange(k,tg){
 }
 function nmBounds(k,tg){const lo=tg.lo,hi=tg.hi;return {vlow:[Math.max(0.8,lo-1.2),lo-0.5],low:[lo-0.5,lo],in:[lo,hi],h1:[hi,Math.min(hi+1,5)],h2:[hi+1,5],h3:[5,9],crit:[9,12]}[k];}
 function renderNomo(){
-  const tg=sTarget(),inr=num('sInr'),cur=inr!=null?thBand(inr,tg):null,rows=THNOMO.filter(r=>r.k!=='h2'||tg.hi+1<5);
+  const tg=sTarget(),inr=pos('sInr'),cur=inr!=null?thBand(inr,tg):null,rows=THNOMO.filter(r=>r.k!=='h2'||tg.hi+1<5);
   const segs=rows.filter(r=>r.k!=='bleed'),n=segs.length;
   let pin='';
   if(cur){const i=segs.findIndex(r=>r.k===cur),[a,b]=nmBounds(cur,tg),fr=Math.min(.92,Math.max(.08,(r1(inr)-a)/((b-a)||1)));
@@ -3730,7 +3731,7 @@ $('ttCard').addEventListener('click',e=>{
   const id=e.target.id;
   if(id==='ttAdd'){ttr.push({d:'',v:''});renderTtrRows();const ins=$('ttRows').querySelectorAll('input[type=date]');ins[ins.length-1].focus();}
   if(id==='ttToday'){
-    const v=num('sInr');if(v==null){toast('Enter today’s INR in the box above first');$('sInr').focus();return;}
+    const v=pos('sInr');if(v==null){toast('Enter today’s INR in the box above first');$('sInr').focus();return;}
     const iso=isoDay(0),ex=ttr.find(r=>r.d===iso);
     if(ex)ex.v=String(v);else{const empty=ttr.find(r=>!r.d&&!r.v);if(empty){empty.d=iso;empty.v=String(v);}else ttr.push({d:iso,v:String(v)});}
     ttr.sort((a,b)=>(a.d||'9')<(b.d||'9')?-1:1);renderTtrRows();renderTtr();toast('Added today’s INR '+fmt(v));
@@ -3770,7 +3771,7 @@ $('sEx').addEventListener('click',e=>{
 $('sTabs').querySelectorAll('input[data-v]').forEach(i=>{if(i.dataset.v!=='h')i.nextElementSibling.insertAdjacentHTML('afterbegin',tpHtml(i.dataset.v,false,18));});
 /* the answer bar: read from the results just drawn, so the two always agree */
 function renderBar(){
-  const o=$('sOut'),v=[...o.querySelectorAll('.sm-tiles .tile .v')].map(e=>e.textContent.trim()),cap=o.querySelector('.sm-tiles .sm-cap'),dw=o.querySelector('.sm-dw .h'),bl=sBleed(),inr=num('sInr'),sg=suggest(inr,sTarget());
+  const o=$('sOut'),v=[...o.querySelectorAll('.sm-tiles .tile .v')].map(e=>e.textContent.trim()),cap=o.querySelector('.sm-tiles .sm-cap'),dw=o.querySelector('.sm-dw .h'),bl=sBleed(),inr=pos('sInr'),sg=suggest(inr,sTarget());
   let c='',h='';
   if(bl==='major'){c='bad';h='<b>'+L('Serious bleeding: stop warfarin and treat now','เลือดออกรุนแรง: หยุด Warfarin และรักษาทันที')+'</b>';}
   else{
@@ -4192,7 +4193,7 @@ $('infoModal').addEventListener('click',e=>{if(e.target.id==='infoModal'||e.targ
 
 /* changelog */
 const changelogData=[
-  {version:'v1.26.1',date:'December 30, 2026',features:['Simple view: choose English or Thai for Print table, Download PNG and Copy, whatever language the app is in. The sheet is then in that language only.'],bugs:['Simple view: the next INR date now follows the “Next visit” you choose. It used to be moved earlier to the Thai HA 2010 recheck time (for example 1 week after a dose change). That advice now shows beside the date, on screen only.','Simple view: a warning when the weekly dose entered is outside 14–70 mg (US label: typical maintenance 2–10 mg a day), or when the tablets cannot make the dose asked for.']},
+  {version:'v1.26.1',date:'December 30, 2026',features:['Simple view: choose English or Thai for Print table, Download PNG and Copy, whatever language the app is in. The sheet is then in that language only.'],bugs:['Simple view: the next INR date now follows the “Next visit” you choose. It used to be moved earlier to the Thai HA 2010 recheck time (for example 1 week after a dose change). That advice now shows beside the date, on screen only.','An INR or weight of 0 or less, or a negative daily dose, is now ignored instead of giving a dose step, a negative PCC or enoxaparin amount or a negative weekly total.','Simple view: a warning when the weekly dose entered is outside 14–70 mg (US label: typical maintenance 2–10 mg a day), or when the tablets cannot make the dose asked for.']},
   {version:'v1.26.0',date:'December 24, 2026',features:['The version number is now at the bottom of the page, as on the MED Library home page. Tap it to open this update log.','Detailed view: now also in Thai, including the form, the plan and the drug interaction notes. The copied note stays in English.','Simple view: the new weekly dose, any advice to hold, and the next INR date stay in a bar at the bottom of the screen until the schedule is in view.','Thai: the app now writes “Warfarin” in English. The schedule printed or saved as a picture for the patient keeps “วาร์ฟาริน”.','INR 9 or higher: Print, Download PNG and Copy are hidden in both views, because the patient should stop warfarin and not go home on the schedule. “Next INR” in the Simple view now says 24 hours, the same as the Detailed view.','Simple view and patient sheet: “Next INR” now follows the Thai guideline (Thai HA 2010): within 1 week after a dose change, at least every 2 weeks while out of range, and at least every 4 weeks when in range. An earlier visit you choose is kept. At INR 5.0 to 8.9 it says to recheck before restarting.','Simple view: the advice for each INR now shows the step from the Thai table (Table 3) first, with extra detail from the guideline text below it.','Detailed view: the plan now follows the Thai guideline: hold 1 day at INR 4.0 to 4.9, about 20% lower after INR 5.0 to 8.9, vitamin K₁ 5–10 mg orally at INR 9 or higher, and a recheck within 1 week after a dose change. A small table shows what CHEST 2012 and ASH 2018 say at the same INR.'],bugs:['Simple view in Thai: the labels for bleeding, tablets in stock and the weekly dose change were mixed up.']},
   {version:'v1.25.0',date:'December 7, 2026',features:['INR-rise rule: added the study behind the warning (Metersky 2016), one that found no extra bleeding after cardiac surgery (Olson 2019), and marked which parts are hospital practice with no study. The rule itself is unchanged.','INR 5–8.9 without bleeding now follows the Thai guideline in the Detailed view: vitamin K₁ 1 mg orally (Table 3), or 1–2.5 mg orally with bleeding risk (p. 20–21). CHEST 2012 and ASH 2018, which do not advise routine vitamin K, are shown as the differing view.','Checked against full texts: restart after a GI bleed no longer gives unsupported day ranges; INR target after ICH reversal is below 1.4; vitamin K in non-major bleeding is marked as clinical judgement; the starting-dose table cites Crowther 1997.','Restart after intracranial haemorrhage now follows AHA/ASA 2022: about 7–8 weeks may be considered in AF (was “4–8 weeks”); early resumption for a mechanical valve, without the former “1–2 weeks”.','Reference audit: two wrong citations corrected (the AF guideline now sits on the major bleeding row, not INR 9; VTE overlap now cites the CHEST 2012 VTE chapter, not ASH 2018), more links added, and phak khan song (Colubrina asiatica, 147 µg/100 g) added to the vitamin K table.','References at the bottom of the page now look like the Bronchodilator guide: one folded list, grouped and numbered, with links and what each source is used for. The quick reference table uses the same numbers.','Shorter subtitle under the title.','Simple view: a “Bleeding now?” switch (No / Minor / Serious). Serious bleeding hides the weekly schedule and shows the Thai guideline steps; minor bleeding warns and blocks a dose increase. Detailed view picks up the bleed when you switch.','Detailed view audit: Auto-read now asks you to confirm a bleed, a procedure or a newly started drug before the plan changes; negated, allergy and past-history mentions are ignored; a target INR range is no longer read as today’s INR; each new note clears what the previous one filled in.','Dosing fixes: bridging day −1 is half the daily dose when CrCl < 30; no dose increase for an inducer while the INR is high (or decrease while low); emergency surgery follows the PCC stock; INR ≥ 9 now gets oral vitamin K as in the Thai guideline and the Simple view; fewer false drug matches (inh, ensure, ASA class).','The Interactions box now stays put when you change filter; the list scrolls inside it with the search and filters pinned on top.','The Simple / Detailed switch now flows from one side to the other like liquid.','Smoother motion: pop-ups ease in and out, buttons respond when pressed and folding tabs slide. Turned off when your device asks for reduced motion.','Header buttons (version, donate, language, theme) now look like the Bronchodilator guide’s round pills.','Interactions: each column has foldable Drugs and Foods &amp; herbs tabs with counts, closed until tapped (they open on search), plus Expand all.','Interactions: now lists every drug, food and herb named in CHEST 2012 Table 1, the FDA warfarin label and Thai HA 2010, each with its sources and level of evidence, plus a “No meaningful effect” group. The Detailed view’s medication reader also flags these (monitor only).','Audited against the sources: methimazole / PTU now “either direction” (their labels say warfarin activity may increase); corticosteroid, dronedarone and statin notes corrected.','Interactions: each column is sorted alphabetically, drugs first and then foods.','Interactions: drugs and foods are now in one searchable pop-up, split into Increased INR and Decreased INR (plus either direction, bleeding risk and effect not known). Drugs are indigo with a pill, foods and herbs green with a leaf, matching the colour of their filter buttons. Tabs: All, Drugs, Foods &amp; herbs and the vitamin K table. Hover, tap or long-press for the mechanism, advice and evidence; where the sources give no mechanism it says so.'],bugs:[]},
   {version:'v1.12.2',date:'November 11, 2026',features:[],bugs:['Printed sheet: the “No measured value yet” line under the vegetable list was confusing; those four vegetables (holy basil, ivy gourd leaves, wild betel leaves, water spinach) are now listed by name with the others.']},
