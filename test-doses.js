@@ -66,10 +66,14 @@ async function inPage() {
     set('sInr', v);
     check(`INR ${v}: print, PNG and copy off`, exports_() === 0 && $('sOut').classList.contains('no-sheet'), `${exports_()} buttons`);
   }
-  for (const v of ['5', '8.9', '25']) {
+  for (const v of ['5', '8.9']) {
     set('sInr', v);
     const next = text(all('#sOut .sm-tiles .tile')[2]);
-    check(`INR ${v}: no routine follow-up date`, /Before restarting|24 h/.test(next), next);
+    check(`INR ${v}: no routine follow-up date`, /Before restarting/.test(next), next);
+  }
+  for (const v of ['8.95', '9', '25']) {
+    set('sInr', v);
+    check(`INR ${v}: no weekly schedule, recheck in 24 h`, week().length === 0 && /24 h/.test(text($('sOut'))), text($('sOut')));
   }
   set('sInr', '');
 
@@ -122,6 +126,95 @@ async function inPage() {
     const neg = out().match(/.{0,40}(?<![\d.] ?)-\d+ mg.{0,30}/);
     check(`Bridging, weight "${wt}": no negative enoxaparin dose`, /enoxaparin/i.test(out()) && !neg, neg ? neg[0] : 'no bridging text');
   }
+
+  // ---- INR 9 or higher, Detailed: warfarin is stopped, so no new dose ----
+  const newCase = () => document.querySelector('.top [data-new]').click();
+  const tile = (name) => text(all('#out .tiles .tile').find(e => text(e).startsWith(name)));
+  const card = () => text(document.querySelector('#out .act'));
+  newCase();
+  days.forEach(d => set(d, '5'));
+  for (const s of ['opd', 'ipd']) for (const v of ['8.95', '9', '25']) {
+    pick('setting', s); set('inr', v);
+    check(`Detailed ${s}, INR ${v}: no new dose or schedule`, !all('#out .sched').length && !$('pctOv') && !/\d/.test(tile('New weekly dose').replace('INR', '')) && !/schedule below|as above/.test(out()), tile('New weekly dose'));
+  }
+  set('inr', '8.9');
+  check('Detailed, INR 8.9: schedule shown', all('#out .sched .d').length === 7, 'no schedule');
+
+  // ---- The two views never hold different values ----
+  const both = () => `Simple ${$('sW').value} mg, INR ${$('sInr').value}, ${$('sTgt').value}; Detailed ${text($('wkCur'))}, INR ${$('inr').value}`;
+  const detW = () => (text($('wkCur')).match(/^Weekly ([\d.]+)/) || [])[1] || '';
+  newCase(); mode('simple');
+  set('sW', '35'); set('sInr', '2.5'); mode('detailed');
+  check('Simple to Detailed: first patient', detW() === '35' && $('inr').value === '2.5', both());
+  mode('simple'); set('sW', '14'); set('sInr', '4.2'); set('sTgt', '2.5-3.5'); mode('detailed');
+  check('Simple to Detailed: second patient', detW() === '14' && $('inr').value === '4.2' && /2.5–3.5/.test(tile('INR today')), both());
+  days.forEach(d => set(d, '6')); set('inr', '1.4'); set('tgt', '2-3'); mode('simple');
+  check('Detailed to Simple: third patient', $('sW').value === '42' && $('sInr').value === '1.4' && $('sTgt').value === '2-3', both());
+  set('sW', ''); set('sInr', ''); mode('detailed');
+  check('Boxes emptied in Simple are empty in Detailed', !detW() && $('inr').value === '', both());
+  set(days[0], '7'); set(days[1], '3'); mode('simple'); mode('detailed');
+  check('Daily pattern kept when nothing changed', days[0].value === '7' && days[1].value === '3', days.map(d => d.value).join(','));
+  mode('simple'); pick('sbl', 'major'); mode('detailed');
+  check('Serious bleeding carried to Detailed', document.querySelector('[name=sit]:checked').value === 'bleed' && document.querySelector('[name=bsev]:checked').value === 'major', out());
+  mode('simple'); pick('sbl', 'none'); mode('detailed');
+  check('Bleeding cleared in Simple is cleared in Detailed', document.querySelector('[name=sit]:checked').value === 'maint', out());
+  pick('sit', 'bleed'); pick('bsev', 'ich'); mode('simple');
+  check('ICH in Detailed: no schedule in Simple', week().length === 0, `${week().length} days`);
+  mode('detailed');
+  check('ICH kept after a look at Simple', document.querySelector('[name=bsev]:checked').value === 'ich', 'changed');
+  newCase(); mode('simple'); set('sW', '21'); newCase(); mode('detailed');
+  check('New case: nothing left in either view', !detW() && $('sW').value === '' && $('inr').value === '', both());
+
+  // ---- New interacting drug or a change set by hand: the Warfarin card matches the new weekly dose ----
+  const agrees = () => {
+    const pct = Math.round(parseFloat((tile('New weekly dose').match(/mg\/wk([+-]?\d+)%/) || [])[1]));
+    const c = card();
+    if (/Decide the dose yourself/.test(c) || /INR trend says/.test(c)) return pct > 0 && c.includes(pct + '%');
+    if (/^WarfarinHold/.test(c)) return pct === 0 ? !/lower|higher|reduced/.test(c) || /same/.test(c) : pct < 0 ? /lower|reduced/.test(c) : /higher/.test(c);
+    if (pct === 0) return !/Reduce|Increase/.test(c);
+    return c.includes((pct > 0 ? 'Increase about ' : 'Reduce about ') + Math.abs(pct) + '%') || (pct === -10 && /Reduce ~10%/.test(c));
+  };
+  for (const drug of ['', 'Amiodarone 200 mg', 'Rifampicin 600 mg', 'Metronidazole 400 mg\nFluconazole 200 mg']) {
+    for (const prev of ['', '1.2']) {
+      for (const v of ['1.4', '1.8', '2.6', '3.3', '4.5', '6']) {
+        newCase();
+        set('hx', 'Warfarin 5 mg daily\n' + drug); $('parseBtn').click();
+        set('inr', v);
+        if (prev) { set('inrPrev', prev); set('inrGap', '2'); }
+        for (let s; (s = all('#ixList select').find(e => e.value !== 'new'));) set(s, 'new');
+        const name = `${drug.replace('\n', ' + ') || 'No drug'}, INR ${prev ? prev + ' to ' : ''}${v}`;
+        check(name + ': card matches the dose', agrees(), card() + ' / ' + tile('New weekly dose'));
+        if (/Amio|Metro/.test(drug)) check(name + ': no booster', !/booster/i.test(out()), 'booster suggested');
+        for (const o of ['-20', '0', '10']) {
+          set('pctOv', o);
+          check(`${name}, ${o}% by hand: card matches the dose`, agrees(), card() + ' / ' + tile('New weekly dose'));
+        }
+        set('pctOv', 'auto');
+        const en = card();
+        $('langBtn').click();
+        const left = card().replace(/Warfarin|INR|Thai HA|UW Health|CHEST|ASH/g, '').match(/[A-Za-z]{4,}/);
+        check(name + ': card in Thai', !left, card());
+        $('langBtn').click();
+        check(name + ': card back in English', card() === en, card());
+      }
+    }
+  }
+
+  // ---- "Newly started?" can be answered in the drug list as well as in the Plan ----
+  const asks = () => all('#out [data-pend]').length;
+  const readNew = () => { newCase(); set('hx', 'Warfarin 5 mg daily\nINR 2.6\nAmiodarone 200 mg started today\nFluconazole 200 mg started today'); $('parseBtn').click(); };
+  readNew();
+  check('Two new drugs read: both asked about, dose unchanged', asks() === 2 && !/-\d+%/.test(tile('New weekly dose')), asks() + ' / ' + tile('New weekly dose'));
+  set(document.querySelector('#ixList select[data-ix=amio]'), 'new');
+  check('Amiodarone answered in the drug list: only the other drug still asked about', asks() === 1 && !/Is Amiodarone newly/.test(out()) && /-30%/.test(tile('New weekly dose')), asks() + ' / ' + out().slice(0, 200));
+
+  // ---- Undo after New case brings back both views ----
+  newCase(); mode('simple'); set('sW', '28'); set('sInr', '3.4'); mode('detailed'); set('inr', '3.6');
+  newCase();
+  [...$('toast').querySelectorAll('button')].forEach(b => b.click());
+  check('Undo after New case: Detailed restored', detW() === '28' && $('inr').value === '3.6', both());
+  mode('simple');
+  check('Undo after New case: Simple follows the latest INR', $('sW').value === '28' && $('sInr').value === '3.6', both());
 
   return { count, fails };
 }
