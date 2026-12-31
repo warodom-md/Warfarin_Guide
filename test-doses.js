@@ -75,6 +75,18 @@ async function inPage() {
     set('sInr', v);
     check(`INR ${v}: no weekly schedule, recheck in 24 h`, week().length === 0 && /24 h/.test(text($('sOut'))), text($('sOut')));
   }
+  // ---- An INR that is emptied takes its dose change and its schedule with it ----
+  for (const v of ['1.5', '3.6', '6', '9.5']) {
+    set('sInr', v);
+    set('sInr', '');
+    const on = () => `${week().length} days, ${exports_()} buttons`;
+    check(`INR ${v} emptied: no schedule, print off`, week().length === 0 && exports_() === 0 && $('sOut').classList.contains('no-sheet'), on());
+    check(`INR ${v} emptied: no dose change left selected`, !document.querySelector('#sAdj [aria-pressed="true"]'), text(document.querySelector('#sAdj [aria-pressed="true"]')));
+  }
+  document.querySelector('#sAdj [data-p="0"]').click();
+  check('INR emptied, then Same tapped: same-dose schedule', week().length === 7 && newDose() === 35, `${week().length} days, ${newDose()}`);
+  set('sInr', '3.6');
+  check('New INR after an emptied one: change suggested', week().length === 7 && newDose() < 35, newDose());
   set('sInr', '');
 
   pick('sbl', 'major');
@@ -164,6 +176,11 @@ async function inPage() {
   check('ICH kept after a look at Simple', document.querySelector('[name=bsev]:checked').value === 'ich', 'changed');
   newCase(); mode('simple'); set('sW', '21'); newCase(); mode('detailed');
   check('New case: nothing left in either view', !detW() && $('sW').value === '' && $('inr').value === '', both());
+  mode('simple'); set('sW', '21'); set('sInr', '3.6'); newCase(); set('sW', '21');
+  check('New case after an INR: schedule without an INR', week().length === 7, `${week().length} days`);
+  newCase(); set('sW', '28'); set('sInr', '2.5'); mode('detailed'); set('inr', ''); mode('simple');
+  check('INR emptied in Detailed: no schedule in Simple', week().length === 0 && $('sInr').value === '', `${week().length} days`);
+  newCase(); mode('detailed');
 
   // ---- New interacting drug or a change set by hand: the Warfarin card matches the new weekly dose ----
   const agrees = () => {
