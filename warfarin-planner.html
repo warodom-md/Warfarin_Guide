@@ -1264,7 +1264,7 @@ body[data-mode="simple"] .pgrefs{max-width:1100px;padding-bottom:28px}
   </div>
 </div>
 
-<div class="kp noprint"><div class="alert w" role="note" id="kp"><b class="h">Known problems in this app</b><ul><li>Press <b>New case</b> before each new patient. Otherwise the last patient’s values can stay.</li><li>INR 9 or higher: do not use the schedule shown.</li><li>New interacting drug (Detailed view): the Warfarin card and the new weekly dose can disagree. Check both.</li></ul></div></div>
+<div class="kp noprint"><div class="alert w" role="note" id="kp"><b class="h">Before each new patient</b>Press <b>New case</b>. Age, weight, other drugs and earlier INRs stay until you do.</div></div>
 
 <section class="simple" id="simple" hidden aria-label="Simple dose calculator">
   <div class="sm-card" id="sIn">
@@ -1918,7 +1918,7 @@ function parseCase(){
     else if(!/\b(continu\w*|long[- ]term|chronic)\b|\b\d+\s*(years?|yrs?|months?)\b|since (19|20)\d\d/.test(ctx)&&/\b(start(s|ed|ing)?|newly|new|initiat\w*|add(ed|ing)?|begin|began|begun)\b|เริ่ม/.test(ctx)) isNew=true;
     ixState[d.id]=st;
     tag(d.name+(isNew?' (new? confirm)':st==='stopped'?' (stopped)':''),isNew);
-    if(isNew) pend.push({h:'Is '+esc(d.name)+' newly started?',s:'Marked as long-term until you confirm, so no pre-emptive dose change is applied.',yes:'Yes — started now',no:'No, long-term',apply:()=>{ixState[d.id]='new';}});
+    if(isNew) pend.push({ix:d.id,h:'Is '+esc(d.name)+' newly started?',s:'Marked as long-term until you confirm, so no pre-emptive dose change is applied.',yes:'Yes — started now',no:'No, long-term',apply:()=>{ixState[d.id]='new';}});
     if(['asa','p2y','nsaid'].includes(d.id)&&st!=='stopped') setCk('bleedrf','ap');
   });
   autoRecord(before);
@@ -2215,6 +2215,32 @@ function drugAdjust(inrPct,b){
   return {nw,active,stopped,dp,total,how};
 }
 
+/* The Warfarin card is first written from the INR alone. Once a new drug or a change set by hand is counted, rewrite it to match
+   the weekly dose shown. No dose is changed here. trend = the INR-trend or restart rules wrote the card.
+   Returns the words that open the plan's summary line. */
+function warfCard(P,D,tot,trend){
+  if(P.band==='crit') return P.warf.v;
+  const n=Math.abs(Math.round(tot*100)),shifted=Math.abs(tot-P.pct/100)>0.005,w=P.warf;
+  const dir=n===0?'Keep the same weekly dose':(tot>0?'Increase':'Reduce')+' about '+n+'%';
+  /* a booster makes no sense beside a new drug that raises the INR */
+  if(D.active.length&&D.dp<0) P.notes=P.notes.filter(x=>!/booster/i.test(x));
+  if(!shifted){
+    if(w.v==='Continue'&&n) P.warf={...w,v:dir};
+    return w.v==='Continue'?'':w.v;
+  }
+  const why=pctOv==='auto'?'for the INR and the new interacting drug':'as set by hand below';
+  if(trend&&tot>0){
+    P.warf={st:P.hold?'hold':'cons',v:P.hold?w.v:'Decide the dose yourself',s:'The INR trend says not to increase, but the weekly dose shown is '+n+'% higher, '+why};
+    return P.warf.v;
+  }
+  if(P.hold){
+    P.warf={...w,s:(P.hold>=2?'Until INR back in range, then resume ':'Then resume ')+(n===0?'at the same weekly dose':'about '+n+'% '+(tot>0?'higher':'lower'))+', '+why};
+    return w.v;
+  }
+  P.warf={st:n?'cons':'no',v:dir,s:'Weekly dose, '+why};
+  return '';
+}
+
 /* ---------- initiation (Crowther 5-mg algorithm, Ann Intern Med 1997; used in the 1999 trial) ---------- */
 const NOMO={2:[[1.5,'< 1.5',5,5],[2.0,'1.5–1.9',2.5,2.5],[2.6,'2.0–2.5',1,2.5],[99,'> 2.5',0,0]],
  3:[[1.5,'< 1.5',5,10],[2.0,'1.5–1.9',2.5,5],[3.1,'2.0–3.0',0,2.5],[99,'> 3.0',0,0]],
@@ -2281,19 +2307,23 @@ function render(){
   let P=null, D=null, newW=null;
   if((doMaint||c.sit==='bleed'&&rv('bsev')==='none')&&c.inr!=null){
     P=maintPlan(c.inr,tg,c);
+    const byInr=P.warf;
     const R=doMaint&&(c.restart||c.inrPrev!=null)?trendAdjust(P,c,tg,b,cw):null;
     D=drugAdjust(P.pct/100,b);
     const tot=pctOv==='auto'?D.total:(+pctOv)/100;
     if(D.nw.length&&!['crit','h3'].includes(b)){P.next=c.setting==='ipd'?'Daily':'3–5 days';P.nextS='New interacting drug — then weekly until stable';}
     else if(c.setting!=='ipd'&&Math.abs(tot)>0.001&&!['crit','h3'].includes(b)){P.next='Within 1 week';P.nextS='After a dose change (Thai HA 2010 p. 18)';}
     if(R&&R.next){P.next=R.next;P.nextS=R.nextS;}
-    newW=cw?cw.total*(1+tot):null;
+    const stop=b==='crit';   /* INR 9 or higher: warfarin is stopped, so no new dose or schedule is worked out */
+    newW=cw&&!stop?cw.total*(1+tot):null;
+    const lead=warfCard(P,D,tot,P.warf!==byInr);
     acts.warf=P.warf; acts.vitK=P.vitK;
     if(b==='crit'||b==='h3') alerts+=`<div class="alert${b==='crit'?'':' w'}"><b class="h">INR ${inrTxt} — ${b==='crit'?'≥ 9':'5 – 8.9'}</b>Look for bleeding (incl. occult GI, urine). Any bleeding → switch situation to <b>Bleeding / reversal</b>. Find the cause: interacting drug, acute illness, poor intake, dosing error.</div>`;
     const sch=newW?buildSchedule(newW):null;
-    tiles.push(tile('New weekly dose',newW?fmt(sch?sch.total:newW)+'<small> mg/wk</small>':(tot===0?'no change':(tot>0?'+':'')+Math.round(tot*100)+'%'),newW?`${tot>0?'+':''}${Math.round(tot*100)}% · ${fmt(r2((sch?sch.total:newW)/7))} mg/day`:'enter regimen to calculate',Math.abs(tot)>0.001?'warn':'good'));
+    if(stop) tiles.push(tile('New weekly dose','—','none until INR is back in range','bad'));
+    else tiles.push(tile('New weekly dose',newW?fmt(sch?sch.total:newW)+'<small> mg/wk</small>':(tot===0?'no change':(tot>0?'+':'')+Math.round(tot*100)+'%'),newW?`${tot>0?'+':''}${Math.round(tot*100)}% · ${fmt(r2((sch?sch.total:newW)/7))} mg/day`:'enter regimen to calculate',Math.abs(tot)>0.001?'warn':'good'));
     tiles.push(tile('Next INR',P.next,P.nextS));
-    let h=`<div class="verdict">${BAND_LBL[b]} — ${P.warf.v.toLowerCase()==='continue'?'':`<b>${P.warf.v}</b>, `}${tot===0?'<b>keep the same weekly dose</b>':`<b>${tot>0?'increase':'reduce'} weekly dose by ${Math.abs(Math.round(tot*100))}%</b>`}${newW?` → <b>${fmt(sch?sch.total:newW)} mg/week</b>`:''}</div>`;
+    let h=stop?`<div class="verdict bad">${BAND_LBL[b]} — <b>${P.warf.v}</b></div>`:`<div class="verdict">${BAND_LBL[b]} — ${lead?`<b>${lead}</b>, `:''}${tot===0?'<b>keep the same weekly dose</b>':`<b>${tot>0?'increase':'reduce'} weekly dose by ${Math.abs(Math.round(tot*100))}%</b>`}${newW?` → <b>${fmt(sch?sch.total:newW)} mg/week</b>`:''}</div>`;
     const tgw=tg.hi-tg.lo;
     h+=`<div class="brk">${[['vlow',`< ${fmt(r1(tg.lo-0.5))}`,'↑10–20%'],['low',`${fmt(r1(tg.lo-0.5))}–${fmt(r1(tg.lo-0.1))}`,'↑5–10%'],['in',`${fmt(tg.lo)}–${fmt(tg.hi)}`,'same'],['h1',`${fmt(r1(tg.hi+0.1))}–${fmt(r1(Math.min(tg.hi+1,5)-0.1))}`,'↓5–10%'],['h2',tg.hi+1<5?`${fmt(r1(tg.hi+1))}–4.9`:null,'hold 1 day, ↓10%'],['h3','5–8.9','hold 1–2, ↓~20%'],['crit','≥ 9','hold, vit K PO']].filter(x=>x[1]).map(x=>`<span class="${x[0]===b?'on':''}">${x[1]}: ${x[2]}</span>`).join('')}</div>`;
     h+=`<ul class="it">`+li('dot',P.warf.s||'—')+P.notes.map(n=>li('dot',n)).join('');
@@ -2304,14 +2334,15 @@ function render(){
     h+=`</ul>`;
     h+=otherGuides(c.inr,tg,b);
     const opts=[-30,-25,-20,-15,-10,-5,0,5,10,15,20,25,30,50];
-    h+=`<div class="row" style="margin:8px 0"><label class="fld" style="flex-direction:row;align-items:center;gap:8px"><span>Weekly change</span><select id="pctOv" style="width:auto"><option value="auto"${pctOv==='auto'?' selected':''}>Auto (${D.total>0?'+':''}${Math.round(D.total*100)}%)</option>${opts.map(o=>`<option value="${o}"${pctOv===String(o)?' selected':''}>${o>0?'+':''}${o}%</option>`).join('')}</select></label><span class="muted" style="font-size:12px">Recommended range: ${P.rng}</span></div>`;
-    if(P.hold){const td=todayIdx();const hd=P.hold>=3?'until INR in range':`${P.hold===1?'tonight (1 dose)':'tonight and tomorrow (1–2 doses)'}`;h+=`<div class="alert w" style="margin:6px 0"><b class="h">Hold ${hd}</b>${P.hold>=3?'Recheck INR in 24 h':'Recheck INR before restarting if possible'}, then start the schedule below from the next ${P.hold>=2?'eligible':DAYS_L[(td+1)%7]} dose.</div>`;}
+    if(stop) h+=`<div class="hint">Recommended range: ${P.rng}</div>`;
+    else h+=`<div class="row" style="margin:8px 0"><label class="fld" style="flex-direction:row;align-items:center;gap:8px"><span>Weekly change</span><select id="pctOv" style="width:auto"><option value="auto"${pctOv==='auto'?' selected':''}>Auto (${D.total>0?'+':''}${Math.round(D.total*100)}%)</option>${opts.map(o=>`<option value="${o}"${pctOv===String(o)?' selected':''}>${o>0?'+':''}${o}%</option>`).join('')}</select></label><span class="muted" style="font-size:12px">${D.active.length?'From the INR alone':'Recommended range'}: ${P.rng}</span></div>`;
+    if(P.hold){const td=todayIdx();const hd=P.hold>=3?'until INR in range':`${P.hold===1?'tonight (1 dose)':'tonight and tomorrow (1–2 doses)'}`;h+=`<div class="alert w" style="margin:6px 0"><b class="h">Hold ${hd}</b>${stop?'Recheck INR in 24 h. No weekly schedule is given at INR 9 or higher: set the new dose when warfarin is restarted.':`Recheck INR before restarting if possible, then start the schedule below from the next ${P.hold>=2?'eligible':DAYS_L[(td+1)%7]} dose.`}</div>`;}
     if(newW) h+=`<h4>New weekly schedule — ${fmt(newW)} mg calculated</h4>`+schedHtml(sch);
-    else h+=`<div class="hint w">Enter the current mg/day in 03 to calculate the new weekly dose and tablet schedule.</div>`;
-    if(c.setting==='ipd') h+=`<h4>Inpatient points</h4><ul class="it">${li('dot','Daily INR while adjusting, antibiotics, poor intake or NPO; expect INR to rise with acute illness / sepsis / hepatic congestion.')}${li('dot','If NPO or procedure likely in the next days, hold rather than re-dose; avoid IM injections.')}${li('dot','Discharge: give a written weekly table (as above) and an INR appointment in 3–7 days if the dose changed.')}</ul>`;
-    else h+=`<h4>OPD points</h4><ul class="it">${li('dot','Give the patient the weekly table and fixed odd-dose days; take warfarin at the same time each evening.')}${li('dot','Ask about missed doses, new drugs/herbals, alcohol, diet (green vegetables), illness at every visit.')}${li('dot','Warning signs to return: black stool, haematuria, severe headache, prolonged bleeding.')}</ul>`;
+    else if(!stop) h+=`<div class="hint w">Enter the current mg/day in 03 to calculate the new weekly dose and tablet schedule.</div>`;
+    if(c.setting==='ipd') h+=`<h4>Inpatient points</h4><ul class="it">${li('dot','Daily INR while adjusting, antibiotics, poor intake or NPO; expect INR to rise with acute illness / sepsis / hepatic congestion.')}${li('dot','If NPO or procedure likely in the next days, hold rather than re-dose; avoid IM injections.')}${stop?'':li('dot','Discharge: give a written weekly table (as above) and an INR appointment in 3–7 days if the dose changed.')}</ul>`;
+    else h+=`<h4>OPD points</h4><ul class="it">${stop?'':li('dot','Give the patient the weekly table and fixed odd-dose days; take warfarin at the same time each evening.')}${li('dot','Ask about missed doses, new drugs/herbals, alcohol, diet (green vegetables), illness at every visit.')}${li('dot','Warning signs to return: black stool, haematuria, severe headache, prolonged bleeding.')}</ul>`;
     body+=sec('c','D','Dose adjustment','Thai HA 2010 plan · CHEST 2012 and ASH 2018 compared',h);
-    note.push(`Band: ${BAND_LBL[b]}. Warfarin: ${P.warf.v}. Weekly change ${tot>0?'+':''}${Math.round(tot*100)}%${newW?` → ${fmt(sch?sch.total:newW)} mg/wk`:''}.`);
+    note.push(`Band: ${BAND_LBL[b]}. Warfarin: ${P.warf.v}.${stop?'':` Weekly change ${tot>0?'+':''}${Math.round(tot*100)}%${newW?` → ${fmt(sch?sch.total:newW)} mg/wk`:''}.`}`);
     if(sch) note.push('Schedule: '+sch.days.map((o,i)=>`${DAYS[i]} ${fmt(o.mg)}`).join(', '));
     note.push(`Vitamin K: ${P.vitK.v}. Next INR: ${P.next}.`);
     if(R) R.flags.concat(R.notes).forEach(x=>note.push('- '+x.replace(/<span class="srcl">(.*?)<\/span>/g,'[$1]').replace(/<[^>]+>/g,'')));
@@ -2548,7 +2579,7 @@ function render(){
 
 /* ---------- events ---------- */
 $('f').addEventListener('input',e=>{if(e.target.id==='hx')return;render();});
-$('f').addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.ix){ixState[e.target.dataset.ix]=e.target.value;}if(e.target.id==='hx')return;render();});
+$('f').addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.ix){const id=e.target.dataset.ix;ixState[id]=e.target.value;pend=pend.filter(p=>p.ix!==id);}   /* choosing here answers "newly started?" */if(e.target.id==='hx')return;render();});
 $('parseBtn').addEventListener('click',()=>{parseCase();toast(pend.length?'Read the case — '+pend.length+' item'+(pend.length>1?'s':'')+' to confirm in the Plan':'Read the case — check the fields');});
 $('fillBtn').addEventListener('click',()=>{const v=$('fillAll').value;if(v==='')return;document.querySelectorAll('#days input').forEach(e=>e.value=v);render();});
 $('out').addEventListener('click',e=>{const y=e.target.closest('[data-pend]'),n=e.target.closest('[data-pendno]');if(y)confirmPend(+y.dataset.pend);else if(n){pend.splice(+n.dataset.pendno,1);render();}});
@@ -2601,11 +2632,11 @@ function loadEx(i){resetAll();$('hx').value=EX[i];parseCase();while(pend.length)
 
 /* new case with undo */
 function formEls(){return [...$('f').elements].filter(e=>e.tagName!=='BUTTON'&&e.type!=='button'&&!(e.dataset&&e.dataset.ix));}
-function snapshot(){return {v:formEls().map(e=>(e.type==='checkbox'||e.type==='radio')?e.checked:e.value),found:$('found').innerHTML,ix:{...ixState},sm:{bl:sBleed(),W:$('sW').value,wk:$('sWeeks').value,inr:$('sInr').value,tg:$('sTgt').value,sel:sSel,touched:sTouched,pref:sPref,man:sMan?JSON.stringify(sMan):null,mk:sManKey,tt:JSON.stringify(ttr)}};}
-function restore(s){formEls().forEach((e,i)=>{if(e.type==='checkbox'||e.type==='radio')e.checked=s.v[i];else e.value=s.v[i];});$('found').innerHTML=s.found;Object.assign(ixState,s.ix);renderIx();render();if(s.sm){setSBleed(s.sm.bl||'none');$('sW').value=s.sm.W;$('sWeeks').value=s.sm.wk;$('sInr').value=s.sm.inr;$('sTgt').value=s.sm.tg;sSel=s.sm.sel;sTouched=s.sm.touched;sPref=s.sm.pref||null;sPick=null;sMan=s.sm.man?JSON.parse(s.sm.man):null;sManKey=s.sm.mk||null;sTool=null;sSelPill=null;sManLost=false;if(s.sm.tt){ttr=JSON.parse(s.sm.tt);renderTtrRows();}syncSTabsFromMain();renderSimple();}}
+function snapshot(){return {v:formEls().map(e=>(e.type==='checkbox'||e.type==='radio')?e.checked:e.value),found:$('found').innerHTML,ix:{...ixState},sm:{bl:sBleed(),W:$('sW').value,wk:$('sWeeks').value,inr:$('sInr').value,tg:$('sTgt').value,sel:sSel,touched:sTouched,pref:sPref,man:sMan?JSON.stringify(sMan):null,mk:sManKey,tt:JSON.stringify(ttr),sy:synced}};}
+function restore(s){formEls().forEach((e,i)=>{if(e.type==='checkbox'||e.type==='radio')e.checked=s.v[i];else e.value=s.v[i];});$('found').innerHTML=s.found;Object.assign(ixState,s.ix);renderIx();render();if(s.sm){setSBleed(s.sm.bl||'none');$('sW').value=s.sm.W;$('sWeeks').value=s.sm.wk;$('sInr').value=s.sm.inr;$('sTgt').value=s.sm.tg;sSel=s.sm.sel;sTouched=s.sm.touched;sPref=s.sm.pref||null;sPick=null;sMan=s.sm.man?JSON.parse(s.sm.man):null;sManKey=s.sm.mk||null;sTool=null;sSelPill=null;sManLost=false;if(s.sm.tt){ttr=JSON.parse(s.sm.tt);renderTtrRows();}if(s.sm.sy)synced=s.sm.sy;syncSTabsFromMain();renderSimple();}}
 function newCase(){
   const snap=snapshot(); resetAll(); setView('inputs'); window.scrollTo(0,0);
-  $('sW').value='';$('sInr').value='';$('sWeeks').value='2';$('sTgt').value='2-3';setSBleed('none');sSel=0;sTouched=false;sPref=null;sPick=null;sMan=null;sTool=null;sSelPill=null;sManLost=false;ttr=blankTtr();renderTtrRows();$('ttPaste').value='';syncSTabsFromMain();renderSimple();
+  $('sW').value='';$('sInr').value='';$('sWeeks').value='2';$('sTgt').value='2-3';setSBleed('none');sSel=0;sTouched=false;sPref=null;sPick=null;sMan=null;sTool=null;sSelPill=null;sManLost=false;ttr=blankTtr();renderTtrRows();$('ttPaste').value='';syncSTabsFromMain();markSynced();renderSimple();
   try{(document.body.dataset.mode==='simple'?$('sW'):$('hx')).focus({preventScroll:true});}catch(e){}
   toast('Cleared — ready for a new case',{label:'Undo',fn:()=>{restore(snap);toast('Previous case restored');}},6000);
 }
@@ -2838,6 +2869,27 @@ const DTH=[
  ["Optional one-off booster today: 1.5–2× the usual daily dose (Thai HA / common nomograms), then the new weekly dose.", "อาจให้ยาเสริมครั้งเดียววันนี้ 1.5–2 เท่าของขนาดยาต่อวันปกติ (Thai HA / nomogram ที่ใช้ทั่วไป) แล้วจึงใช้ขนาดยาใหม่ต่อสัปดาห์"],
  ["High thrombotic-risk indication with sub-therapeutic INR: consider LMWH cover until INR is back in range (individualise).", "ข้อบ่งใช้ที่เสี่ยงลิ่มเลือดสูงและ INR ต่ำกว่าเป้าหมาย: พิจารณาให้ LMWH ร่วมจน INR กลับเข้าช่วง (พิจารณาเป็นราย ๆ)"],
  ["Single INR ≤ 0.5 below range with a stable history / clear cause → keep dose, recheck 1–2 wk (CHEST 2012, 2C)", "INR ต่ำกว่าช่วง ≤ 0.5 เพียงครั้งเดียว และเดิมคงที่ / มีสาเหตุชัดเจน → ให้ขนาดเดิม ตรวจซ้ำใน 1–2 สัปดาห์ (CHEST 2012, 2C)"],
+ ["Keep the same weekly dose", "ให้ขนาดยาต่อสัปดาห์เท่าเดิม"],
+  ["Increase about {#}%", "เพิ่มประมาณ {1}%"],
+  ["Reduce about {#}%", "ลดประมาณ {1}%"],
+  ["Decide the dose yourself", "ต้องพิจารณาขนาดยาเอง"],
+  ["Weekly dose, for the INR and the new interacting drug", "ขนาดยาต่อสัปดาห์ คิดจากค่า INR และยาใหม่ที่มีปฏิกิริยา"],
+  ["Weekly dose, as set by hand below", "ขนาดยาต่อสัปดาห์ ตามที่กำหนดเองด้านล่าง"],
+  ["for the INR and the new interacting drug", "คิดจากค่า INR และยาใหม่ที่มีปฏิกิริยา"],
+  ["as set by hand below", "ตามที่กำหนดเองด้านล่าง"],
+  ["Until INR back in range", "จน INR กลับเข้าช่วง"],
+  ["then resume about {#}% lower", "แล้วเริ่มใหม่ในขนาดที่ลดลงประมาณ {1}%"],
+  ["then resume about {#}% higher", "แล้วเริ่มใหม่ในขนาดที่เพิ่มขึ้นประมาณ {1}%"],
+  ["then resume at the same weekly dose", "แล้วเริ่มใหม่ในขนาดยาต่อสัปดาห์เท่าเดิม"],
+  ["Then resume about {#}% lower", "แล้วเริ่มใหม่ในขนาดที่ลดลงประมาณ {1}%"],
+  ["Then resume about {#}% higher", "แล้วเริ่มใหม่ในขนาดที่เพิ่มขึ้นประมาณ {1}%"],
+  ["Then resume at the same weekly dose", "แล้วเริ่มใหม่ในขนาดยาต่อสัปดาห์เท่าเดิม"],
+  ["The INR trend says not to increase", "แนวโน้ม INR บอกว่าไม่ควรเพิ่มขนาดยา"],
+  ["but the weekly dose shown is {#}% higher", "แต่ขนาดยาต่อสัปดาห์ที่แสดงสูงขึ้น {1}%"],
+  ["none until INR is back in range", "ยังไม่กำหนดจนกว่า INR กลับเข้าช่วง"],
+  ["From the INR alone: {}", "คิดจากค่า INR อย่างเดียว: {1}"],
+  ["No weekly schedule is given at INR 9 or higher: set the new dose when warfarin is restarted.", "ไม่แสดงตารางยาเมื่อ INR ตั้งแต่ 9 ขึ้นไป ให้กำหนดขนาดใหม่เมื่อเริ่ม Warfarin อีกครั้ง"],
+ ["Recheck INR in 24 h.", "ตรวจ INR ซ้ำใน 24 ชม."],
  ["Same weekly dose", "ขนาดยาต่อสัปดาห์เท่าเดิม"],
  ["Single INR ≤ 0.5 above range with stable history / clear cause → keep dose, recheck 1–2 wk (CHEST 2012, 2C)", "INR สูงกว่าช่วง ≤ 0.5 เพียงครั้งเดียว และเดิมคงที่ / มีสาเหตุชัดเจน → ให้ขนาดเดิม ตรวจซ้ำใน 1–2 สัปดาห์ (CHEST 2012, 2C)"],
  ["Reduce weekly dose", "ลดขนาดยาต่อสัปดาห์"],
@@ -3361,10 +3413,11 @@ let sEditOpen=false;
 function renderSimpleCore(){
   if(!XP)renderStockSum();
   const bl=sBleed();
-  $('sAdj').classList.toggle('off',bl==='major');
+
   /* while bleeding, never start from a dose increase */
   if(bl==='minor'&&sSel>0)sSel=0;
   const W=num('sW'),weeks=+$('sWeeks').value,inr=pos('sInr'),tg=sTarget(),sg=suggest(inr,tg),MG=L('mg','มก.');
+  $('sAdj').classList.toggle('off',bl==='major'||!!(sg&&sg.crit));
   $('sOut').classList.toggle('no-sheet',!!(sg&&sg.crit));
   $('sAdj').innerHTML=PCTS.map(pc=>{const v=W!=null&&W>0?W*(1+pc/100):null;const sug=sg&&sg.p.includes(pc)&&!(bl==='minor'&&pc>0);
     return `<button type="button" data-p="${pc}" aria-pressed="${pc===sSel}" class="${pc>0?'up':pc<0?'dn':'eq'}${sug?' sug':''}"><b>${pc===0?L('Same','เท่าเดิม'):(pc>0?'+':'−')+Math.abs(pc)+'%'}</b><span>${v!=null?fmt(r2(v))+' '+MG:'—'}</span>${sug?'<i>'+L('suggested','แนะนำ')+'</i>':''}</button>`;}).join('');
@@ -3380,6 +3433,11 @@ function renderSimpleCore(){
   }
   const minorWarn=bl==='minor'?'<div class="alert w"><b class="h">'+L('Minor bleeding — do not increase the dose','เลือดออกเล็กน้อย — ห้ามเพิ่มขนาดยา')+'</b>'+L('The Thai guideline gives no dose step for minor bleeding. Control the bleeding, check today’s INR, look for a cause (aspirin, NSAIDs, new drugs), and decide whether to hold. The nomogram steps are written for patients without bleeding.','แนวทางไทยไม่ได้ระบุการปรับยาสำหรับเลือดออกเล็กน้อย ให้ห้ามเลือด ตรวจ INR วันนี้ หาสาเหตุ (แอสไพริน NSAIDs ยาใหม่) และพิจารณาว่าจะหยุดยาหรือไม่ ขั้นตอนในตารางเป็นสำหรับผู้ที่ไม่มีเลือดออก')+'</div>':'';
   if(minorWarn) $('sHint').innerHTML=minorWarn+$('sHint').innerHTML;
+  if(sg&&sg.crit){
+    $('sOut').innerHTML=minorWarn+'<div class="alert"><b class="h">'+sg.hold+'</b>'+L('This INR needs more than a dose table. Recheck INR in 24 h.','ค่า INR นี้ต้องดูแลมากกว่าการปรับตารางยา ตรวจ INR ซ้ำใน 24 ชม.')+'</div><div class="sm-empty">'
+      +L('No weekly schedule is given at INR 9 or higher.','ไม่แสดงตารางยาเมื่อ INR ตั้งแต่ 9 ขึ้นไป')+'</div><div class="sm-actions noprint"><button type="button" class="btn pri" data-mode-set="detailed">'+L('Open in Detailed mode →','เปิดแบบละเอียด →')+'</button></div>';
+    return;
+  }
   if(!(W>0)){$('sOut').innerHTML='<div class="sm-empty">'+L('Enter the current total weekly dose to build the new schedule.','ใส่ขนาดยารวมต่อสัปดาห์ที่ใช้อยู่ เพื่อสร้างตารางยาใหม่')+'</div>';return;}
   const sch=simpleView(W);
   if(!sch){$('sOut').innerHTML='<div class="sm-empty">'+L('Tick at least one tablet strength in stock.','เลือกขนาดเม็ดยาที่มีอย่างน้อย 1 ขนาด')+'</div>';return;}
@@ -3388,7 +3446,7 @@ function renderSimpleCore(){
   const wk=n=>L(n+' week'+(n>1?'s':''),n+' สัปดาห์');
   /* Next INR is the visit chosen above. When that is later than Thai HA 2010 p.18 and p.20-21 advise, say so beside it, not on the patient sheet.
      INR 5 or more keeps its own text: no visit date before warfarin is restarted. */
-  const soon=sg&&{crit:['24 h','24 ชม.','bad','not the follow-up time chosen above','ไม่ใช้ระยะนัดที่เลือกไว้ด้านบน'],h3:['Before restarting','ก่อนเริ่มยาใหม่','warn','after holding 1–2 doses','หลังงดยา 1–2 มื้อ']}[sg.b];
+  const soon=sg&&{h3:['Before restarting','ก่อนเริ่มยาใหม่','warn','after holding 1–2 doses','หลังงดยา 1–2 มื้อ']}[sg.b];
   const cap=Math.abs(actual)>0.05||(sg&&sg.b==='h2')?[1,'within 1 week after a dose change','ภายใน 1 สัปดาห์หลังปรับยา']:!sg?null:sg.b==='in'?[4,'at least every 4 weeks','อย่างน้อยทุก 4 สัปดาห์']:[2,'at least every 2 weeks until in range','อย่างน้อยทุก 2 สัปดาห์จนเข้าช่วงเป้าหมาย'];
   const early=cap&&weeks>cap[0];
   const next=new Date(Date.now()+weeks*7*864e5);
@@ -3405,7 +3463,7 @@ function renderSimpleCore(){
   if(!sch.manual&&Math.abs(sch.total-want)>want*0.1) h+='<div class="alert noprint sm-dw"><b class="h">'+L('The schedule does not give the dose asked for','ตารางยาไม่ได้ขนาดตามที่ต้องการ')+'</b>'+L('Asked for '+fmt(r2(want))+' mg a week, the table below gives '+fmt(sch.total)+' mg. Check the weekly dose entered and the tablets in stock.','ต้องการ '+fmt(r2(want))+' มก./สัปดาห์ แต่ตารางด้านล่างได้ '+fmt(sch.total)+' มก. ตรวจสอบขนาดยาต่อสัปดาห์ที่ใส่ และขนาดเม็ดยาที่มี')+'</div>';
   if(W>70||W<14) h+='<div class="alert w noprint sm-dw"><b class="h">'+L('Check the weekly dose: '+fmt(W)+' mg is unusually '+(W>70?'high':'low'),'ตรวจสอบขนาดยาต่อสัปดาห์: '+fmt(W)+' มก. '+(W>70?'สูง':'ต่ำ')+'ผิดปกติ')+'</b>'+L('Typical maintenance is 2–10 mg a day, 14–70 mg a week. ','ขนาดยาคงที่โดยทั่วไปคือ 2–10 มก./วัน หรือ 14–70 มก./สัปดาห์ ')+SRC('US warfarin label §2.3')+'</div>';
   h+=minorWarn;
-  if(sg&&sg.hold) h+=`<div class="alert${sg.crit?'':' w'}"><b class="h">${sg.hold}</b>${sg.crit?L('This INR needs more than a dose table — switch to Detailed mode.','ค่า INR นี้ต้องดูแลมากกว่าการปรับตารางยา — ใช้มุมมองแบบละเอียด'):L('Then take the doses below.','จากนั้นรับประทานยาตามตารางด้านล่าง')}</div>`;
+  if(sg&&sg.hold) h+=`<div class="alert w"><b class="h">${sg.hold}</b>${L('Then take the doses below.','จากนั้นรับประทานยาตามตารางด้านล่าง')}</div>`;
   h+=`<details class="sm-fold noprint" id="sEditBox"${sEditOpen||sMan||sTool||sch.custom?' open':''}><summary class="lbl">${L('Change days or tablets by hand','แก้ไขวันหรือเม็ดยาเอง')}</summary>`;
   h+=`<div class="sm-move noprint"><span>${L('Patient prefers other days? <b>Drag a day onto another</b>, or <b>tap two days</b>, to swap their doses.','ผู้ป่วยอยากกินยาวันอื่น? <b>ลากวันหนึ่งไปวางบนอีกวัน</b> หรือ<b>แตะสองวัน</b> เพื่อสลับขนาดยา')}${sch.custom?' <span style="color:var(--acc)">•</span> '+L('marks a day you changed.','คือวันที่แก้ไขแล้ว'):''}</span>${sMan?'<button type="button" class="btn" id="sManReset">'+L('Undo hand edits','ยกเลิกการแก้ไขเอง')+'</button>':sPref?'<button type="button" class="btn" id="sReorder">'+L('Reset to suggested days','กลับเป็นวันที่แนะนำ')+'</button>':''}${sManLost&&!sMan?'<span class="sm-man">'+L('Hand edits were cleared because the dose or tablets changed.','การแก้ไขเองถูกล้าง เพราะขนาดยาหรือเม็ดยาเปลี่ยน')+'</span>':''}${sPick!=null?'<span>'+L('Now tap the day to swap with '+DAYS[sPick]+'.','แตะวันที่จะสลับกับวัน'+TH_DAYS[sPick])+'</span>':''}</div>`;
   {const stock=[1,2,3,4,5];
@@ -3419,9 +3477,8 @@ function renderSimpleCore(){
   h+='<div class="sm-legend"><b>'+L(XP?'Tablets':'ลักษณะเม็ดยา · Tablets','ลักษณะเม็ดยา')+'</b>'+[1,2,3,4,5].filter(s=>{const e=$('tabs').querySelector('input[value="'+s+'"]');return (e&&e.checked)||tot[s]>0;}).map(s=>`<span class="lg">${tpHtml(s,false,34)}<span><b>${s} ${MG}</b> ${TABC[s].nv?'<span class="sm-nv">'+L('colour not verified','ยังไม่ยืนยันสี')+'</span>':L(XP?TABC[s].n:TABC[s].n+' · '+TABC[s].th,TABC[s].th)}</span></span>`).join('')+'</div>';
     h+='<div class="hint">'+L('Check the colours against the brand you dispense. Keep the odd-dose days on fixed weekdays; ½ = half, ¼ = a quarter of a tablet.','ตรวจสีเม็ดยากับยี่ห้อที่จ่ายจริง ให้วันที่ขนาดยาต่างจากวันอื่นเป็นวันเดิมทุกสัปดาห์; ½ = ครึ่งเม็ด, ¼ = หนึ่งในสี่เม็ด')+'</div>';
   h+='<div class="sm-food">'+foodPrintHtml()+'</div>';
-  if(sg&&sg.crit) h+='<div class="hint noprint">'+L('Print, PNG and Copy are off at INR 9 or higher: the patient should stop warfarin and not go home on this schedule.','INR ตั้งแต่ 9 ขึ้นไป พิมพ์ บันทึกรูป และคัดลอกไม่ได้ เพราะผู้ป่วยต้องหยุด Warfarin และไม่ควรกลับบ้านพร้อมตารางยานี้')+'</div>';
-  if(!(sg&&sg.crit)) h+='<div class="sm-xl noprint" role="group" aria-label="'+L('Export language','ภาษาที่ส่งออก')+'"><span>'+L('Print, PNG and Copy in','พิมพ์ บันทึกรูป และคัดลอกเป็น')+'</span>'+[['en','English'],['th','ไทย']].map(([k,n])=>`<button type="button" class="btn" data-xl="${k}" aria-pressed="${exLang()===k}">${n}</button>`).join('')+'</div>';
-  h+='<div class="sm-actions noprint">'+(sg&&sg.crit?'':'<button type="button" class="btn pri" id="sPrint">'+L('Print table','พิมพ์ตาราง')+'</button><button type="button" class="btn" id="sPng">'+L('Download PNG','บันทึกเป็นรูป PNG')+'</button><button type="button" class="btn" id="sCopy">'+L('Copy','คัดลอก')+'</button>')+'<button type="button" class="btn" data-food>'+L('Foods &amp; INR','อาหารกับ INR')+'</button><button type="button" class="btn" data-mode-set="detailed">'+L('Open in Detailed mode →','เปิดแบบละเอียด →')+'</button></div>';
+  h+='<div class="sm-xl noprint" role="group" aria-label="'+L('Export language','ภาษาที่ส่งออก')+'"><span>'+L('Print, PNG and Copy in','พิมพ์ บันทึกรูป และคัดลอกเป็น')+'</span>'+[['en','English'],['th','ไทย']].map(([k,n])=>`<button type="button" class="btn" data-xl="${k}" aria-pressed="${exLang()===k}">${n}</button>`).join('')+'</div>';
+  h+='<div class="sm-actions noprint">'+('<button type="button" class="btn pri" id="sPrint">'+L('Print table','พิมพ์ตาราง')+'</button><button type="button" class="btn" id="sPng">'+L('Download PNG','บันทึกเป็นรูป PNG')+'</button><button type="button" class="btn" id="sCopy">'+L('Copy','คัดลอก')+'</button>')+'<button type="button" class="btn" data-food>'+L('Foods &amp; INR','อาหารกับ INR')+'</button><button type="button" class="btn" data-mode-set="detailed">'+L('Open in Detailed mode →','เปิดแบบละเอียด →')+'</button></div>';
   $('sOut').innerHTML=h;
   placePop();
 }
@@ -3514,24 +3571,35 @@ function simpleText(){
   if(LANG==='th')return `Warfarin ${fmt(W)} → ${fmt(sch.total)} มก./สัปดาห์ (${act>=0?'+':''}${act.toFixed(1)}%${sch.manual?', แก้ไขเอง':''})${pos('sInr')!=null?', INR '+fmt(pos('sInr')):''}\n`+sch.days.map((o,i)=>`${TH_DAYS[i]} ${fmt(o.mg)} มก. (${o.mg?tabTxt(o):'งดยา'})`).join('; ')+`\nจ่ายยาสำหรับ ${weeks} สัปดาห์: `+Object.keys(tot).sort((a,b)=>a-b).map(s=>`${s} มก. × ${Math.ceil(tot[s]*weeks-1e-9)} เม็ด`).join(', ');
   return `Warfarin ${fmt(W)} → ${fmt(sch.total)} mg/week (${act>=0?'+':''}${act.toFixed(1)}%${sch.manual?', edited by hand':''})${pos('sInr')!=null?', INR '+fmt(pos('sInr')):''}\n`+sch.days.map((o,i)=>`${DAYS[i]} ${fmt(o.mg)} mg (${o.mg?tabTxt(o):'none'})`).join('; ')+`\nDispense for ${weeks} wk: `+Object.keys(tot).sort((a,b)=>a-b).map(s=>`${s} mg × ${Math.ceil(tot[s]*weeks-1e-9)}`).join(', ');
 }
+/* The dose, INR, target and bleeding answer are in both views. Whatever changed in the view being left is copied to the other,
+   blanks too, so the two can never show different patients. synced = each side's values at the last switch. */
+const detBleed=()=>rv('sit')!=='bleed'?'none':(['major','ich'].includes(rv('bsev'))||cks('majc').size)?'major':rv('bsev');
+const simpleVals=()=>({W:num('sW'),inr:pos('sInr'),tg:$('sTgt').value,bl:sBleed()});
+const detVals=()=>{const cw=curWeek(),t=target();return {W:cw&&cw.total>0?cw.total:null,inr:pos('inr'),tg:t.lo+'-'+t.hi,bl:detBleed()};};
+let synced={s:simpleVals(),d:detVals()};
+const markSynced=()=>{synced={s:simpleVals(),d:detVals()};};
 function setMode(m,save){
   document.body.dataset.mode=m;$('simple').hidden=m!=='simple';placeBar();
   document.querySelectorAll('.modeseg [data-mode-set]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.modeSet===m)));
   if(m==='simple'){
-    const cw=curWeek();if(num('sW')==null&&cw&&cw.total>0)$('sW').value=fmt(r2(cw.total));
-    if(pos('sInr')==null&&num('inr')!=null)$('sInr').value=$('inr').value;
-    const tg=target(),key=tg.lo+'-'+tg.hi;if([...$('sTgt').options].some(o=>o.value===key))$('sTgt').value=key;
+    const v=detVals(),was=synced.d;
+    if(v.W!==was.W||(num('sW')==null&&v.W!=null))$('sW').value=v.W!=null?fmt(r2(v.W)):'';
+    if(v.inr!==was.inr||(pos('sInr')==null&&v.inr!=null)){$('sInr').value=v.inr!=null?$('inr').value:'';sTouched=false;}
+    if([...$('sTgt').options].some(o=>o.value===v.tg))$('sTgt').value=v.tg;
+    if(v.bl!==was.bl)setSBleed(v.bl);
     syncSTabsFromMain();
     if(!sTouched){const sg=suggest(pos('sInr'),sTarget());sSel=sg?sg.p[0]:0;}
     renderSimple();
   } else {
-    const W=num('sW');
-    if(W>0&&!curWeek()){const sch=buildSchedule(W);if(sch)document.querySelectorAll('#days input').forEach((e,i)=>e.value=fmt(sch.days[i].mg));}
-    if(num('inr')==null&&pos('sInr')!=null)$('inr').value=$('sInr').value;
-    /* carry a bleed ticked in Simple view into the bleeding plan */
-    if(sBleed()!=='none'){setR('sit','bleed');setR('bsev',sBleed()==='major'?'major':'minor');}
+    const v=simpleVals(),was=synced.s;
+    if(v.W!==was.W||(v.W>0&&!curWeek())){const sch=v.W>0?buildSchedule(v.W):null;if(sch||!(v.W>0))document.querySelectorAll('#days input').forEach((e,i)=>e.value=sch?fmt(sch.days[i].mg):'');}
+    if(v.inr!==was.inr||(num('inr')==null&&v.inr!=null))$('inr').value=v.inr!=null?$('sInr').value:'';
+    if(v.tg!==was.tg&&detVals().tg!==v.tg)$('tgt').value=v.tg;
+    /* carry the bleeding answer into the bleeding plan, and out of it again */
+    if(v.bl!==was.bl){if(v.bl!=='none'){setR('sit','bleed');setR('bsev',v.bl);if(v.bl==='minor')$('majc').querySelectorAll('input').forEach(e=>e.checked=false);}else if(rv('sit')==='bleed')setR('sit','maint');}
     render();
   }
+  markSynced();
   if(save){try{localStorage.setItem('warfarin-mode',m);}catch(e){}window.scrollTo(0,0);}
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-mode-set]');if(b)setMode(b.dataset.modeSet,true);});
@@ -3879,7 +3947,7 @@ const I18N=[ /* [element getter, Thai HTML] — English is read from the page th
   [()=>$('byA'),'จัดทำโดย Warodom Phaenthong, M.D.'],
   [()=>$('disBtn'),'ใช้ประกอบการตัดสินใจเท่านั้น: อ่านข้อจำกัดความรับผิดชอบ'],
   [()=>$('donTxt'),'สนับสนุน'],
-  [()=>$('kp'),'<b class="h">ปัญหาที่ทราบของแอปนี้</b><ul><li>กด <b>เคสใหม่</b> ก่อนเริ่มผู้ป่วยรายใหม่ทุกครั้ง มิฉะนั้นค่าของผู้ป่วยรายก่อนอาจค้างอยู่</li><li>INR ตั้งแต่ 9 ขึ้นไป: ห้ามใช้ตารางยาที่แอปแสดง</li><li>เมื่อเริ่มยาที่มีปฏิกิริยา (แบบละเอียด): การ์ด Warfarin กับขนาดยาใหม่อาจไม่ตรงกัน ให้ตรวจทั้งสองจุด</li></ul>']];
+  [()=>$('kp'),'<b class="h">ก่อนเริ่มผู้ป่วยรายใหม่</b>กด <b>เคสใหม่</b> ทุกครั้ง มิฉะนั้นอายุ น้ำหนัก ยาอื่น และค่า INR ก่อนหน้าจะค้างอยู่']];
 const I18A=[[()=>$('donBtn'),'title','สนับสนุนคู่มือนี้'],[()=>$('inrGap'),'placeholder','เช่น 1'],[()=>$('pdays'),'placeholder','ไม่บังคับ'],[()=>$('sW'),'placeholder','เช่น 21'],[()=>$('ttPaste'),'placeholder','หนึ่งผลต่อบรรทัด เช่น\n12/08/2026  2.4\n9/9/2569  3.1\n2026-10-07  1.8']];
 function applyLang(){
   document.documentElement.setAttribute('lang',LANG==='th'?'th':'en');
@@ -4246,6 +4314,7 @@ $('infoModal').addEventListener('click',e=>{if(e.target.id==='infoModal'||e.targ
 
 /* changelog */
 const changelogData=[
+  {version:'v1.27.1',date:'December 31, 2026',features:['The notice of known problems is gone, because all three are fixed (below). A short reminder to press New case before each new patient stays.'],bugs:['Switching between Simple and Detailed now carries over the weekly dose, INR, target and bleeding answer you changed last. Before, the other view could keep the previous patient’s values.','INR 9 or higher: neither view works out a new weekly dose or a schedule any more, because warfarin is stopped.','Detailed view, new interacting drug or a weekly change set by hand: the Warfarin card now says the same as the new weekly dose. If the INR trend says not to increase but the drug adds to the dose, the card asks you to decide. The dose steps themselves are unchanged.','Detailed view: a one-off booster is no longer suggested at a low INR when a drug that raises the INR has just been started.','Detailed view: setting a drug to “Starting now” in the drug list now also answers the “newly started?” question. Before, that question stayed and said no dose change was applied, although one was.']},
   {version:'v1.27.0',date:'December 31, 2026',features:['Simple view: sample cases, tablets in stock, and the tools for changing days or tablets by hand are now folded away. Tap a line to open it. The tablets in stock stay listed on the folded line.','A notice at the top lists three known problems and what to do about them.','Phones: larger text, buttons and boxes to type in. Nothing about the doses changed.'],bugs:[]},
   {version:'v1.26.1',date:'December 30, 2026',features:['Simple view: choose English or Thai for Print table, Download PNG and Copy, whatever language the app is in. The sheet is then in that language only.'],bugs:['Simple view: the next INR date now follows the “Next visit” you choose. It used to be moved earlier to the Thai HA 2010 recheck time (for example 1 week after a dose change). That advice now shows beside the date, on screen only.','An INR or weight of 0 or less, or a negative daily dose, is now ignored instead of giving a dose step, a negative PCC or enoxaparin amount or a negative weekly total.','Simple view: a warning when the weekly dose entered is outside 14–70 mg (US label: typical maintenance 2–10 mg a day), or when the tablets cannot make the dose asked for.']},
   {version:'v1.26.0',date:'December 24, 2026',features:['The version number is now at the bottom of the page, as on the MED Library home page. Tap it to open this update log.','Detailed view: now also in Thai, including the form, the plan and the drug interaction notes. The copied note stays in English.','Simple view: the new weekly dose, any advice to hold, and the next INR date stay in a bar at the bottom of the screen until the schedule is in view.','Thai: the app now writes “Warfarin” in English. The schedule printed or saved as a picture for the patient keeps “วาร์ฟาริน”.','INR 9 or higher: Print, Download PNG and Copy are hidden in both views, because the patient should stop warfarin and not go home on the schedule. “Next INR” in the Simple view now says 24 hours, the same as the Detailed view.','Simple view and patient sheet: “Next INR” now follows the Thai guideline (Thai HA 2010): within 1 week after a dose change, at least every 2 weeks while out of range, and at least every 4 weeks when in range. An earlier visit you choose is kept. At INR 5.0 to 8.9 it says to recheck before restarting.','Simple view: the advice for each INR now shows the step from the Thai table (Table 3) first, with extra detail from the guideline text below it.','Detailed view: the plan now follows the Thai guideline: hold 1 day at INR 4.0 to 4.9, about 20% lower after INR 5.0 to 8.9, vitamin K₁ 5–10 mg orally at INR 9 or higher, and a recheck within 1 week after a dose change. A small table shows what CHEST 2012 and ASH 2018 say at the same INR.'],bugs:['Simple view in Thai: the labels for bleeding, tablets in stock and the weekly dose change were mixed up.']},
